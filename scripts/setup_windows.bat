@@ -7,6 +7,8 @@ call .venv\Scripts\activate.bat
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 if not exist .env copy .env.example .env
+if not exist profile.yaml copy profile.example.yaml profile.yaml
+if not exist watchlist.yaml copy watchlist.example.yaml watchlist.yaml
 python cli.py init
 echo.
-echo Pronto. Edite profile.yaml e .env. Depois: scripts\run_dashboard.bat
+echo Pronto. Edite profile.yaml, watchlist.yaml e .env. Depois: scripts\run_dashboard.bat

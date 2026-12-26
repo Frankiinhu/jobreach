@@ -15,22 +15,25 @@ class HttpClient:
         self._sleep = sleep
         self.calls = 0
 
-    def _get(self, url: str, params: Optional[dict] = None):
+    def _get(self, url: str, params: Optional[dict] = None, headers: Optional[dict] = None):
         import requests
 
         if self.calls:
             self._sleep(self.delay)
         self.calls += 1
-        return requests.get(url, params=params, timeout=self.timeout, headers={"User-Agent": self.user_agent})
+        req_headers = {"User-Agent": self.user_agent}
+        if headers:
+            req_headers.update(headers)
+        return requests.get(url, params=params, timeout=self.timeout, headers=req_headers)
 
-    def get_json(self, url: str, params: Optional[dict] = None) -> Any:
-        r = self._get(url, params)
+    def get_json(self, url: str, params: Optional[dict] = None, headers: Optional[dict] = None) -> Any:
+        r = self._get(url, params, headers=headers)
         r.raise_for_status()
         return r.json()
 
-    def get_text(self, url: str, params: Optional[dict] = None) -> Optional[str]:
+    def get_text(self, url: str, params: Optional[dict] = None, headers: Optional[dict] = None) -> Optional[str]:
         """Retorna None em 404 (ex.: robots.txt inexistente); levanta erro nos demais casos."""
-        r = self._get(url, params)
+        r = self._get(url, params, headers=headers)
         if r.status_code == 404:
             return None
         r.raise_for_status()

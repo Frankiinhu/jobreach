@@ -1,0 +1,51 @@
+# Fontes de vagas — apenas APIs oficiais/públicas (sem scraping de LinkedIn, Indeed, Gupy etc.).
+# Copie este arquivo para watchlist.yaml e ative o que desejar.
+
+# Greenhouse: token = trecho final de job-boards.greenhouse.io/<token>
+greenhouse: []
+  # - {name: "Nome da Empresa", token: "token-do-board"}
+
+# Lever: token = trecho final de jobs.lever.co/<token>
+lever: []
+  # - {name: "Nome da Empresa", token: "slug-lever"}
+
+# Ashby: token = trecho final de jobs.ashbyhq.com/<token>
+ashby: []
+  # - {name: "Nome da Empresa", token: "slug-ashby"}
+
+# SmartRecruiters: token = identificador da empresa em jobs.smartrecruiters.com/<token>
+smartrecruiters: []
+  # - {name: "Nome da Empresa", token: "slug-company"}
+
+# GitHub Issues (repositórios públicos de vagas no Brasil).
+# Opcional: defina GITHUB_TOKEN no .env para aumentar o limite de chamadas da API.
+github: []
+  # - {repo: "backend-br/vagas"}
+  # - {repo: "frontendbr/vagas"}
+  # - {repo: "qa-brasil/vagas"}
+  # - {repo: "react-brasil/vagas"}
+
+# Remotive (vagas remotas públicas, sem chave)
+remotive:
+  enabled: false
+  limit: 50
+  queries:
+    - "python junior"
+    - "data analyst intern"
+
+# Adzuna (agregador; exige ADZUNA_APP_ID e ADZUNA_APP_KEY no .env)
+adzuna:
+  enabled: false
+  country: br
+  where: "Recife"
+  max_days_old: 30
+  results_per_page: 20
+  queries:
+    - "estágio análise de dados"
+    - "estágio python"
+    - "analista de dados júnior"
+    - "desenvolvedor python júnior"
+    - "estágio engenharia de dados"
+    - "estágio desenvolvimento de software"
+    - "estágio QA"
+    - "estágio machine learning"

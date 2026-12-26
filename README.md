@@ -1,138 +1,204 @@
-# Job Outreach Automation
+# JobReach — Automação Responsável de Prospecção de Vagas
 
-Assistente pessoal de prospecção profissional: lê o seu perfil, encontra e pontua vagas (estágio/trainee/júnior),
-registra recrutadores **com fonte verificável**, gera e-mails personalizados (PT/EN), cria rascunhos no Gmail e
-só envia **depois da sua aprovação explícita**. Inclui CRM local, follow-ups controlados e dashboard.
+[![CI](https://github.com/Frankiinhu/jobreach/actions/workflows/ci.yml/badge.svg)](https://github.com/Frankiinhu/jobreach/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.11%2B-blue)
+![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B)
+![Tests](https://img.shields.io/badge/tests-pytest%20%2B%20adversarial-success)
+
+Assistente local de prospecção profissional: transforma seu currículo em perfil estruturado, descobre e pontua vagas (estágio/trainee/júnior) com critério explicável, encontra contatos **com procedência verificável** (ou gera um **Kit de Candidatura ATS** quando não há e-mail), personaliza mensagens PT/EN com **guardrails anti-alucinação** e só envia via Gmail API **após aprovação humana explícita**.
 
 > **Princípio central:** qualidade > quantidade. Nada é enviado sozinho, nenhum e-mail é "adivinhado",
-> nenhuma competência fora do currículo entra nas mensagens.
+> nenhuma competência ou métrica fora do perfil entra nas mensagens.
 
-## 1. Instalação (Windows)
+---
 
-1. Instale o Python 3.10+ (python.org, marcando *Add Python to PATH*).
-2. Duplo clique em `scripts\setup_windows.bat` (cria o ambiente virtual, instala dependências, cria `.env`, inicializa o banco).
-3. Edite **`profile.yaml`** (veja a seção 2) e **`.env`**.
-4. `scripts\run_dashboard.bat` abre o dashboard (Streamlit).
+## Principais diferenciais
 
-Linux/macOS: `python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && cp .env.example .env && python cli.py init && streamlit run app.py`
+- **Onboarding guiado por currículo (PDF → YAML):** gera rascunho de perfil e sugere queries de busca automaticamente (determinístico ou com IA opcional sanitizada).
+- **Motor multi-fonte sem scraping agressivo:** conectores oficiais/públicos para **Greenhouse**, **Lever**, **Ashby**, **SmartRecruiters**, **GitHub Issues** (`backend-br/vagas`, etc.), **Remotive**, **Adzuna** e importação por **URL (`schema.org/JobPosting`)**, CSV ou texto.
+- **Pontuação determinística e explicável (0–100):** 7 critérios ponderados, tratamento de negações (`"não é obrigatório Docker"`), lacunas de mercado sobre vagas reais e checagem periódica de vagas encerradas.
+- **Descoberta ética + Kit ATS:** pesquisa páginas institucionais respeitando `robots.txt` e, quando a vaga não publica e-mail, gera nota/mensagem LinkedIn, respostas de formulário e comparação ATS.
+- **IA Responsável (Optional LLM + Output Guardrails):** suporta **Anthropic Claude** ou qualquer endpoint **OpenAI-compatible** (Ollama local, OpenAI, Gemini). Toda saída passa por guardrails rígidos antes de virar rascunho.
+- **CRM local completo + Dashboard Streamlit:** Kanban de 5 colunas, seleção direta nas tabelas, prévia ao vivo com guardrails, edição visual de perfil/fontes, diagnóstico de saúde (`doctor`) e métricas de conversão (funil e taxa de resposta por faixa de score).
 
-Teste primeiro com dados fictícios: `python cli.py seed-demo` (só em modo simulação). Remova depois com `python cli.py purge-demo`.
+---
 
-## 2. O que você precisa preencher / confirmar
+## Arquitetura
 
-| Onde | O quê |
-|---|---|
-| `profile.yaml → identity.linkedin_url` | URL do LinkedIn |
-| `profile.yaml → identity.github_url` | URL do GitHub |
-| `profile.yaml → identity.portfolio_url` | opcional |
-| `profile.yaml → skills[].level` | **Revise os níveis**: foram inferidos do currículo (`pratica_profissional`, `pratica_projeto`, `familiaridade`, `academico`) |
-| `profile.yaml → skills: redis, react` | Estão com `confirmed: false`: aparecem no briefing, mas **não no PDF**. Só mude para `true` se forem reais |
-| `profile.yaml → experience.end` | O PDF indica término em 07/2026 na Cultura Inglesa. Confirme |
-| `.env → GMAIL_MODE` | começa em `simulation` (recomendado) |
+```mermaid
+flowchart LR
+    A["Fontes oficiais / URL / PDF"] --> B["Ingestão & Score Determinístico (0–100)"]
+    B --> C["CRM Local (SQLite WAL + migrações)"]
+    C --> D["Contatos com procedência (robots.txt)"]
+    C --> E["Kit de Candidatura (LinkedIn + ATS)"]
+    D --> F["Gerador Determinístico (PT/EN)"]
+    F --> G["IA Opcional (Claude / OpenAI-compat)"]
+    G --> H["Guardrails Anti-Alucinação & Anti-Injection"]
+    H --> I["Aprovação Humana + Checagem MX"]
+    I --> J["Gmail API OAuth2 (5/dia · 20/sem)"]
+```
 
-A data de nascimento do PDF **não** é usada nem armazenada. Após editar o perfil: `E:\Users\Francisco\Codes\job_outreach_automation\README.md`.
+---
 
-## 3. Modos de e-mail (`GMAIL_MODE`)
+## IA Responsável & Guardrails
 
-| Modo | Rascunhos | Envio |
+O pipeline aplica o padrão **Deterministic Core → Optional LLM Refinement → Strict Output Verification**:
+
+- **Fatos fechados:** a IA recebe somente competências confirmadas (`confirmed: true`), projetos e experiências do seu `profile.yaml` — nunca o que está não confirmado.
+- **Defesa contra Prompt Injection:** descrições externas de vagas são isoladas dentro de tags `<vaga>` e tratadas como dados não confiáveis.
+- **Bloqueios automáticos (`modules/guardrails.py`):**
+  - competências ausentes ou não confirmadas no perfil;
+  - anos de experiência, percentuais, multiplicadores ou alegações de senioridade;
+  - menção a "anexo" sem arquivo realmente anexado;
+  - placeholders (`[NOME]`, `{empresa}`, `TODO`);
+  - regras customizáveis por usuário (`guardrails.forbidden_claims` no `profile.yaml`);
+  - **links ou e-mails externos** fora dos valores declarados em `identity`.
+- **Fallback seguro:** se a IA falhar ou violar qualquer regra, o texto determinístico é mantido automaticamente.
+- **Avaliação adversarial:** suíte parametrizada em `tests/fixtures/adversarial_emails.yaml` + comando `python cli.py eval-ai` que testa vagas demo e 3 vagas com tentativas reais de prompt injection, salvando o relatório em `data/eval_report.md`.
+
+---
+
+## Quick Start
+
+### 1. Local (Windows / Linux / macOS)
+
+**Windows:**
+1. Instale Python 3.11+ (marcando *Add Python to PATH*).
+2. Execute `scripts\setup_windows.bat` (cria `.venv`, instala dependências, copia `.env.example`, `profile.example.yaml` e `watchlist.example.yaml` e inicializa o banco).
+3. Edite `profile.yaml`, `watchlist.yaml` e `.env`.
+4. Abra o dashboard com `scripts\run_dashboard.bat`.
+
+**Linux / macOS:**
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+cp profile.example.yaml profile.yaml
+cp watchlist.example.yaml watchlist.yaml
+python cli.py init
+streamlit run app.py
+```
+
+### 2. Docker
+
+```bash
+# Modo local persistindo dados em ./data
+docker compose up --build
+
+# Modo demonstração em memória (sem precisar de perfil ou OAuth)
+DEMO_MODE=1 docker compose up --build
+```
+
+Acesse `http://localhost:8501`.
+
+### 3. Demo interativa no Streamlit Community Cloud
+
+Para publicar uma demonstração segura de portfólio sem credenciais reais:
+1. Conecte o repositório no [Streamlit Community Cloud](https://share.streamlit.io/).
+2. Aponte o arquivo principal para `app.py`.
+3. Em **App settings → Secrets**, defina:
+   ```toml
+   DEMO_MODE = "1"
+   ```
+Nesse modo, cada sessão recebe um banco SQLite `:memory:` isolado, `GMAIL_MODE=simulation`, perfil fictício (`profile.example.yaml`) e dados populados automaticamente — nada é gravado em disco nem enviado para fora.
+
+---
+
+## Configuração, Modos de Envio e Limites
+
+| `GMAIL_MODE` | Rascunhos | Envio |
 |---|---|---|
-| `simulation` (padrão) | simulados, locais | simulado, locais |
+| `simulation` (padrão) | simulados, locais | simulado, local |
 | `drafts` | **reais** no seu Gmail | **bloqueado** |
 | `live` | reais | **somente e-mails aprovados** |
 
-Tetos fixos: **5 e-mails/dia e 20/semana (janela móvel de 7 dias)**. O `.env` só pode reduzir esses valores.
-Contatos de demonstração nunca são enviados em modo `live`.
+- **Tetos rígidos:** **5 e-mails/dia e 20/semana (janela móvel de 7 dias)** — o `.env` só pode reduzir esses limites.
+- **Trava de segurança:** contatos de demonstração e o `profile.example.yaml` **nunca** são enviados em modo `live`.
+- **Currículo por área:** suporte a `RESUME_ATTACHMENT_PATH` (padrão) e `RESUME_ATTACHMENT_PATH_A/B/C/D`.
+- **E-mail multipart:** envia texto plano + alternativa HTML escapada com links clicáveis.
+- **Provedor de IA opcional (`AI_PROVIDER`):** `anthropic`, `openai_compat` (Ollama, OpenAI, Gemini) ou `none`.
+- Após editar o perfil, rode `python cli.py rescore` (ou salve pela aba **Configurações & Perfil → Perfil**, que recalcula automaticamente).
 
-## 4. Configurar a Gmail API (OAuth 2.0)
+### Configurar a Gmail API (OAuth 2.0)
 
-Nunca utilizar a senha do Gmail. O sistema usa OAuth e guarda o token localmente em `secrets/token.json` (ignorado pelo Git).
+O sistema nunca solicita a senha do Gmail. O token fica em `secrets/token.json` (ignorado pelo Git).
 
-1. Acesse console.cloud.google.com e crie um projeto.
-2. *APIs e serviços → Biblioteca* → ative a **Gmail API**.
-3. *Tela de consentimento OAuth* (Google Auth Platform): tipo **Externo**; adicione **o seu próprio e-mail como usuário de teste**.
-4. *Credenciais → Criar credenciais → ID do cliente OAuth* → tipo **App para computador**. Baixe o JSON e salve como `secrets/client_secret.json`.
-5. No `.env`: `GMAIL_MODE=drafts` (para testar com rascunhos reais). Rode `python cli.py init`; o navegador abrirá para você autorizar.
-6. Escopos usados: `gmail.compose` (rascunhos/envio) e `gmail.readonly` (detectar respostas nas threads que o sistema enviou).
+1. Acesse [console.cloud.google.com](https://console.cloud.google.com) e crie um projeto.
+2. Em *APIs e serviços → Biblioteca*, ative a **Gmail API**.
+3. Na *Tela de consentimento OAuth*, escolha **Externo** e adicione seu e-mail como usuário de teste.
+4. Em *Credenciais → Criar credenciais → ID do cliente OAuth* (**App para computador**), baixe o JSON como `secrets/client_secret.json`.
+5. Defina `GMAIL_MODE=drafts` no `.env` e rode `python cli.py init` para autorizar.
+6. Escopos usados: `gmail.compose` (rascunhos/envio) e `gmail.readonly` (detecção e classificação de respostas/bounces/OOO nas threads enviadas).
 
-Observações: (a) com o app em modo *Testing*, o Google expira a autorização em **7 dias**; basta autenticar de novo
-(apague `secrets/token.json`). (b) Você verá um aviso de "app não verificado": é o seu próprio app, em uso pessoal.
-(c) O uso da Gmail API não tem custo, sujeito às cotas do Google.
+> Com o app em modo *Testing*, o token expira em **7 dias**. O diagnóstico `cli.py doctor` e a sidebar do dashboard avisam quando o token passa de 6 dias.
 
-## 5. Fluxo de uso
+---
 
-```
-python cli.py profile --pdf "Curriculo.pdf"     # matriz de cargos + conferência PDF x perfil
-python cli.py import-jobs data/vagas.csv        # ou add-job / dashboard / fetch-jobs
-python cli.py contacts-from-posting --opp 12    # e-mails PUBLICADOS na descrição da vaga
-python cli.py add-contact --company "X" --email rh@x.com --source-url https://x.com/carreiras --attested
-python cli.py prepare --contact 3 --opp 12      # gera e-mail + rascunho (aguarda aprovação)
-python cli.py review                            # lista pendentes
-python cli.py approve 7                         # você aprova
-python cli.py send 7                            # só envia se aprovado + limites + modo
-python cli.py replies                           # detecta respostas
-python cli.py followups                         # elegíveis (7 dias úteis, sem resposta)
-python cli.py followup 7                        # prepara (também exige aprovação)
-python cli.py daily                             # rotina agendável; NUNCA envia
-```
+## CLI e Dashboard
 
-No dashboard: **Painel**, **Oportunidades** (filtros, scores, importação, geração de e-mail), **Contatos**,
-**Revisão de e-mails** (editar/aprovar/descartar/enviar), **Relatórios**.
+### Comandos principais da CLI
 
-### Agendamento diário (Windows)
-`scripts\schedule_daily_windows.bat` cria uma tarefa no Agendador de Tarefas (08:30) que executa `python cli.py daily`.
-A rotina busca vagas, pontua, extrai contatos publicados, sincroniza respostas e atualiza o CRM. **Não envia e-mails.**
-
-## 6. Fontes de vagas e custos
-
-| Fonte | Custo / requisito | Observação |
-|---|---|---|
-| Importação CSV / colar descrição | grátis | Funciona para LinkedIn, Gupy, Vagas, Catho etc. (você copia a vaga) |
-| Greenhouse Job Board API | grátis, sem chave | Informe o *board token* de cada empresa em `watchlist.yaml` |
-| Lever Postings API | grátis, sem chave | Idem |
-| Adzuna API (Brasil) | cadastro gratuito, `app_id`/`app_key`; camada gratuita limitada (≈1.000 chamadas/mês segundo fontes de terceiros — confirme no portal) | Descrições costumam vir resumidas; `ADZUNA_MAX_CALLS_PER_RUN` protege a cota |
-| Claude (API Anthropic) | **pago por token**, separado da assinatura do Claude.ai | Opcional. Sem chave, usa só os modelos determinísticos |
-| Gmail API | sem custo (cotas do Google) | ver seção 4 |
-
-**Não há** scraping de LinkedIn, Indeed ou similares, nem automação de contas. Páginas institucionais só são lidas
-quando você informa a URL, respeitando `robots.txt` e com pausa entre requisições.
-
-## 7. Regras de contatos e de e-mails
-
-* E-mail só é aceito se estiver **publicado em fonte legítima** (anúncio da vaga, página institucional) com a URL registrada,
-  ou se **você atestar** com a URL da fonte. Padrões como `nome.sobrenome@empresa.com` são rejeitados.
-* Sem e-mail verificável → contato "indisponível" + link/formulário oficial.
-* Guardrails (valem também para texto gerado por IA): bloqueiam competências fora do perfil, "anexo" sem arquivo anexado,
-  anos de experiência, números/resultados inventados, termos de senioridade, descrição errada da automação
-  (ela *preparava a conferência*; não aprovava pagamentos) e placeholders.
-* 1 primeiro contato e 1 follow-up por contato (travado também por índice único no banco).
-* Resposta recebida cancela follow-ups; pedidos de não contato entram na lista de supressão; bounces não contam como resposta.
-* LGPD: dados mínimos, exclusão de contato pelo dashboard (`forget_contact`), logs com redação de tokens/chaves.
-
-## 8. Pontuação (0–100)
-
-Técnica 30% · Senioridade 20% · Experiências/projetos 15% · Acadêmica 10% · Transferência 10% · Inglês 5% · Crescimento 10%.
-Vagas pleno/sênior ficam limitadas a 54 (baixa prioridade). Localização/modalidade são **filtros** em `profile.yaml → preferences`.
-Faixas: 85–100 excelente · 70–84 boa · 55–69 interessante com lacunas · <55 baixa prioridade.
-
-## 9. Estrutura
-
-```
-app.py  cli.py  bootstrap.py  config.py  profile.yaml  watchlist.yaml
-database/      db.py, models.py (SQLite criado automaticamente em data/outreach.db)
-modules/       skill_extractor, profile, resume_analyzer, job_matcher, job_search, company_research,
-               recruiter_finder, guardrails, email_generator, gmail_client, outreach, followup_manager,
-               reporting, demo, logging_utils
-integrations/  gmail/auth.py, job_sources/{greenhouse,lever,adzuna,base}.py, ai/claude_client.py
-dashboard/     overview, opportunities, contacts, email_review, reports
-scripts/       *.bat para Windows      tests/   suíte de testes
+```bash
+python cli.py init                                  # inicializa banco e confere perfil
+python cli.py doctor [--test-ai]                    # diagnóstico de saúde da configuração
+python cli.py onboard --pdf Curriculo.pdf [--use-ai]# gera rascunho de profile.yaml + queries
+python cli.py profile --pdf Curriculo.pdf           # matriz de cargos e conferência PDF x perfil
+python cli.py fetch-jobs                            # busca nas fontes do watchlist.yaml
+python cli.py import-url https://empresa/vaga/123   # importa vaga via JSON-LD / OpenGraph
+python cli.py import-jobs data/vagas.csv            # importa CSV
+python cli.py add-job --title ... --company ...     # cadastra vaga colando descrição
+python cli.py rescore                               # recalcula pontuações
+python cli.py gaps [--min-score 70]                 # lacunas de mercado nas vagas salvas
+python cli.py check-postings                        # verifica se URLs ainda estão abertas
+python cli.py research --company X --website URL --scan-careers
+python cli.py kit --opp 12                          # kit LinkedIn + formulário + ATS
+python cli.py contacts-from-posting --opp 12        # extrai e-mails publicados na descrição
+python cli.py add-contact --company X --email rh@x.com --source-url URL --attested
+python cli.py prepare --contact 3 --opp 12          # gera e-mail + rascunho (aguarda aprovação)
+python cli.py review                                # lista pendentes e cota
+python cli.py approve 7                             # aprovação explícita (+ checagem MX fora de simulação)
+python cli.py send 7                                # envia apenas se aprovado + limites + modo
+python cli.py replies                               # classifica respostas (positive/negative/opt_out/auto_reply/bounce)
+python cli.py followups                             # elegíveis após 7 dias úteis (com feriados nacionais BR)
+python cli.py followup 7                            # prepara follow-up (também exige aprovação)
+python cli.py eval-ai [--n 6]                       # testa IA + guardrails contra prompt injection
+python cli.py daily                                 # rotina agendável (NUNCA envia e-mails)
+python cli.py seed-demo / purge-demo                # carrega ou remove dados fictícios
+python cli.py export --dir data/export              # exporta CSVs
 ```
 
-## 10. Testes
+### Páginas do Dashboard (`streamlit run app.py`)
 
-`python -m unittest discover -s tests -t .` (ou `pytest`). Cobrem: extração de competências, classificação, pontuação,
-duplicidade, procedência de contatos, robots.txt, geração e guardrails de e-mail, rascunho, autorização de envio,
-limites diário/semanal, follow-up, respostas/opt-out/bounce, relatórios e um smoke test do dashboard.
+- **Painel:** KPIs, cota restante, ações pendentes, oportunidades prioritárias e **Quadro Kanban (CRM)** de 5 colunas.
+- **Oportunidades:** importação por URL/CSV/texto, filtros, seleção direta na tabela, pesquisa no site oficial da empresa, cadastro de contatos e **Kit de Candidatura**.
+- **Contatos:** auditoria de procedência/evidência, lista de não contato e exclusão (LGPD).
+- **Revisão de e-mails:** edição com **prévia ao vivo**, contagem de palavras, feedback imediato de guardrails, aprovação/envio, respostas/follow-ups e histórico selecionável.
+- **Relatórios:** **funil de conversão**, **taxa de resposta por faixa de score**, breakdown por área/idioma/tipo, top empresas e **lacunas de mercado**.
+- **Configurações & Perfil:** Onboarding PDF, editor visual de skills (`data_editor`), editor YAML de perfil/fontes, ações rápidas e diagnóstico de saúde.
 
-**Validação:** os testes usam Gmail simulado/serviço falso e HTTP falso. A integração real com Gmail, Adzuna,
-Greenhouse, Lever e a API da Anthropic, e a renderização real do Streamlit, **não puderam ser executadas** no ambiente em
-que o código foi escrito (sem rede). Faça o primeiro uso em `simulation` e depois `drafts`, antes de `live`.
+---
+
+## Regras de contatos, LGPD e Pontuação
+
+- **Procedência obrigatória:** e-mail só é aceito se estiver publicado em fonte legítima (anúncio da vaga ou página institucional) com URL registrada, ou atestado pelo usuário com URL. Padrões deduzidos (`nome.sobrenome@empresa.com`) são rejeitados.
+- **Respeito a `robots.txt`:** toda leitura institucional passa pelo `PoliteFetcher` com intervalo entre requisições. Não há scraping de LinkedIn, Indeed ou APIs privadas.
+- **Follow-ups e respostas:** máximo de 1 primeiro contato e 1 follow-up por contato (índice único no SQLite), considerando feriados nacionais brasileiros (`modules/holidays_br.py`). Respostas *Out-of-Office* (`auto_reply`) não cancelam follow-up; pedidos de `opt_out` vão automaticamente para a lista de supressão.
+- **LGPD:** dados mínimos (data de nascimento nunca é extraída ou armazenada), exclusão completa pelo dashboard (`forget_contact`) mantendo apenas o endereço na tabela de supressão e redação automática de tokens/chaves nos logs.
+- **Pontuação (0–100):** Técnica 30% · Senioridade 20% · Experiências/projetos 15% · Acadêmica 10% · Transferência 10% · Inglês 5% · Crescimento 10%. Vagas pleno/sênior ficam limitadas a 54. Faixas: `85–100` excelente · `70–84` boa · `55–69` interessante com lacunas · `<55` baixa prioridade.
+
+---
+
+## Testes e Qualidade
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+ruff check .
+python -m pytest -q
+```
+
+O workflow de CI (`.github/workflows/ci.yml`) executa lint (`ruff`) e testes (`pytest`) em **Ubuntu e Windows** com **Python 3.11 e 3.13**. Todos os testes usam fixtures fictícias isoladas (`tests/fixtures/profile.yaml`), HTTP falso e `SimulatedGmail`.
+
+## Roadmap (próximos passos)
+
+- Checagem estática de tipos com `mypy`.
+- Re-ranking semântico opcional via embeddings locais (complementando o score determinístico).

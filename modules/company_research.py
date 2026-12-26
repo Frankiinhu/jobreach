@@ -52,13 +52,16 @@ class PoliteFetcher:
         rp = self._robots[origin]
         return bool(rp and rp.can_fetch(self.user_agent, url))
 
-    def get(self, url: str) -> str:
+    def get_optional(self, url: str) -> Optional[str]:
         if not self.allowed(url):
             raise RobotsDisallowed(url)
         if self._fetched:
             self._sleep(self.delay)
         self._fetched += 1
-        return self.get_text(url) or ""
+        return self.get_text(url)
+
+    def get(self, url: str) -> str:
+        return self.get_optional(url) or ""
 
 
 class _Links(HTMLParser):

@@ -8,6 +8,14 @@ from typing import Any, Iterable, Optional
 
 from database.models import SCHEMA, TABLES
 
+MIGRATIONS: dict[int, list[tuple[str, str, str]]] = {
+    2: [
+        ("opportunities", "highlight_projects_json", "TEXT"),
+        ("opportunities", "posting_checked_at", "TEXT"),
+        ("emails", "reply_kind", "TEXT"),
+    ],
+}
+
 
 def now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
@@ -21,8 +29,30 @@ class Database:
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
+        if path != ":memory:":
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.executescript(SCHEMA)
+        self._apply_migrations()
         self.conn.commit()
+
+    def _apply_migrations(self) -> None:
+        cur_version = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
+        for version in sorted(MIGRATIONS):
+            if version <= cur_version:
+                continue
+            for table, col, col_type in MIGRATIONS[version]:
+                cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})").fetchall()}
+                if col not in cols:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}")
+            self.conn.execute(f"PRAGMA user_version = {version}")
+            cur_version = version
+
+    def __enter__(self) -> "Database":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
 
     # -- básico -----------------------------------------------------------
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:

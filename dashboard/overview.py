@@ -39,11 +39,42 @@ def render(ctx) -> None:
             st.dataframe(df, hide_index=True)
     with right:
         st.subheader("Ações pendentes")
-        pending = ctx.db.query("SELECT id, subject FROM emails WHERE status IN ('aguardando_aprovacao','aprovado') ORDER BY id")
+        demo = include_demo()
+        demo_clause = "" if demo else " AND c.is_demo = 0"
+        pending = ctx.db.query(
+            f"SELECT e.id, e.subject FROM emails e JOIN contacts c ON c.id = e.contact_id "
+            f"WHERE e.status IN ('aguardando_aprovacao','aprovado'){demo_clause} ORDER BY e.id"
+        )
         st.write(f"**{len(pending)}** e-mail(s) aguardando sua revisão/envio (página *Revisão de e-mails*).")
-        due = followup_manager.due_followups(ctx.db, ctx.settings, date.today())
+        due = followup_manager.due_followups(ctx.db, ctx.settings, date.today(), include_demo=demo)
         st.write(f"**{len(due)}** follow-up(s) elegível(is).")
         st.subheader("Funil (CRM)")
         by_status = reporting.jobs_by_status(ctx.db, include_demo())
         if by_status:
             st.bar_chart({r["crm_status"]: r["vagas"] for r in by_status})
+
+    st.divider()
+    st.subheader("Quadro Kanban (CRM)")
+    kanban_cols = [
+        ("Identificadas", ("Oportunidade identificada", "Em análise", "Contato identificado")),
+        ("Preparação", ("E-mail preparado", "Aguardando aprovação")),
+        ("Enviadas", ("E-mail enviado", "Candidatura via portal", "Follow-up pendente")),
+        ("Em conversa", ("Resposta recebida", "Processo seletivo iniciado")),
+        ("Encerradas", ("Sem retorno", "Encerrado")),
+    ]
+    all_opps = ctx.db.query(
+        "SELECT title, company, score, crm_status FROM opportunities"
+        + ("" if demo else " WHERE is_demo = 0")
+        + " ORDER BY score DESC"
+    )
+    cols = st.columns(5)
+    for col, (label, statuses) in zip(cols, kanban_cols):
+        cards = [o for o in all_opps if o["crm_status"] in statuses]
+        with col:
+            st.markdown(f"**{label}** ({len(cards)})")
+            for card in cards[:8]:
+                with st.container(border=True):
+                    sc = float(card["score"] or 0)
+                    st.caption(f"[{sc:.0f}] **{card['title']}** — {card['company']}")
+            if len(cards) > 8:
+                st.caption(f"+{len(cards) - 8} outra(s)")

@@ -141,6 +141,9 @@ ADJACENT: dict[str, list[str]] = {
 }
 
 _COMPILED = {k: [re.compile(p) for p in v] for k, v in SKILL_PATTERNS.items()}
+_NEGATION = re.compile(
+    r"nao (?:e )?(?:necessari\w*|obrigatori\w*|exigid\w*|precisa)|sem necessidade|dispensavel|not required|no need|not necessary"
+)
 _PREFERRED = re.compile(
     r"\b(diferenciais?|desejaveis?|desejavel|nice to have|preferred|good to have|bonus points)\b"
 )
@@ -150,19 +153,32 @@ def display_name(skill: str) -> str:
     return DISPLAY.get(skill, skill)
 
 
+def _is_negated(text: str, pos: int) -> bool:
+    start = max(0, pos - 40)
+    prefix = text[start:pos]
+    for sep in (".", ";", "\n"):
+        idx = prefix.rfind(sep)
+        if idx >= 0:
+            prefix = prefix[idx + 1:]
+    return bool(_NEGATION.search(prefix))
+
+
 def extract_skills(text: Optional[str]) -> set[str]:
     t = normalize(text)
-    return {name for name, pats in _COMPILED.items() if any(p.search(t) for p in pats)}
+    found: set[str] = set()
+    for name, pats in _COMPILED.items():
+        if any(not _is_negated(t, m.start()) for p in pats for m in p.finditer(t)):
+            found.add(name)
+    return found
 
 
 def job_skill_sets(title: str, description: str) -> tuple[set[str], set[str]]:
     """(obrigatórias, desejáveis). Tudo após 'diferenciais/desejável/nice to have' é desejável."""
-    desc = description or ""
-    m = _PREFERRED.search(normalize(desc))
-    # normalize() preserva o comprimento na maioria dos casos; fallback seguro caso mude
-    cut = m.start() if m and len(normalize(desc)) == len(desc) else (len(desc) if not m else m.start())
-    required = extract_skills(f"{title}\n{desc[:cut]}")
-    preferred = extract_skills(desc[cut:]) - required
+    nd = normalize(description or "")
+    m = _PREFERRED.search(nd)
+    cut = m.start() if m else len(nd)
+    required = extract_skills(f"{title}\n{nd[:cut]}")
+    preferred = extract_skills(nd[cut:]) - required
     return required, preferred
 
 

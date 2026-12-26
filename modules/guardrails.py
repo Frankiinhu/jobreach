@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Iterable
 
 from modules.profile import Profile
-from modules.skill_extractor import display_name, extract_skills, normalize
+from modules.skill_extractor import display_name, extract_skills
 
 FIRST_CONTACT = ("vaga", "espontanea", "encaminhamento")
 _CLOSING = re.compile(r"\n(?:Atenciosamente|Best regards|Kind regards|Sincerely)[,.]", re.I)
@@ -15,8 +15,6 @@ _ATTACH = re.compile(r"\banexo\b|em anexo|\battached\b|\battachment\b|\benclosed
 _SENIOR_CLAIMS = re.compile(r"\b(especialista|expert|senior|sênior|sr\.)\b", re.I)
 _YEARS = re.compile(r"\b\d+\s*\+?\s*(anos|years)\b", re.I)
 _QUANT = re.compile(r"\d+\s*%|\b\d+\s*x\b|\breduzi|\breduced\b|\beconomizei|\bsaved\b|\baumentei|\bincreased\b", re.I)
-_WRONG_AUTOMATION = re.compile(
-    r"aprovav\w+|aprovei|approved (?:the )?payments|alterava o sistema|modificava o sistema|modified the (?:financial )?system", re.I)
 _URL_OR_MAIL = re.compile(r"https?://\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b(?:www\.)\S+")
 
 
@@ -37,6 +35,27 @@ def count_words(body: str) -> int:
     return len(re.findall(r"\w+", core, flags=re.UNICODE))
 
 
+def _allowed_identity_refs(profile: Profile) -> set[str]:
+    idt = profile.identity
+    out = set()
+    for key in ("email", "linkedin_url", "github_url", "portfolio_url"):
+        val = str(idt.get(key, "")).strip().rstrip("/").lower()
+        if val:
+            out.add(val)
+    return out
+
+
+def _check_external_links(text: str, profile: Profile) -> bool:
+    allowed = _allowed_identity_refs(profile)
+    for m in _URL_OR_MAIL.finditer(text):
+        tok = m.group(0).strip().rstrip(".,;:!?)\"'").rstrip("/").lower()
+        if not tok:
+            continue
+        if tok not in allowed:
+            return True
+    return False
+
+
 def validate_email(subject: str, body: str, profile: Profile, *, kind: str = "vaga",
                    has_attachment: bool = False, ignore_terms: Iterable[str] = ()) -> GuardrailReport:
     rep = GuardrailReport()
@@ -44,6 +63,9 @@ def validate_email(subject: str, body: str, profile: Profile, *, kind: str = "va
 
     if _PLACEHOLDER.search(text):
         rep.errors.append("restam placeholders/campos não preenchidos no texto")
+
+    if _check_external_links(text, profile):
+        rep.errors.append("contém link/e-mail fora do perfil")
 
     scan = _URL_OR_MAIL.sub(" ", text)
     for term in ignore_terms:  # cargo/empresa podem citar tecnologias sem que isso seja uma afirmação minha
@@ -61,8 +83,15 @@ def validate_email(subject: str, body: str, profile: Profile, *, kind: str = "va
         rep.errors.append("cita anos de experiência (não comprovado)")
     if _QUANT.search(scan):
         rep.errors.append("cita resultado quantitativo não comprovado")
-    if _WRONG_AUTOMATION.search(scan):
-        rep.errors.append("descreve a automação como aprovando/alterando pagamentos (ela apenas preparava a conferência)")
+
+    for rule in (profile.data.get("guardrails") or {}).get("forbidden_claims") or []:
+        pat = rule.get("pattern") if isinstance(rule, dict) else None
+        reason = rule.get("reason", "afirmação proibida pelo perfil") if isinstance(rule, dict) else ""
+        if pat and re.search(pat, scan, flags=re.I):
+            rep.errors.append(reason)
+
+    if kind == "kit":
+        return rep
 
     n = count_words(body)
     if kind in FIRST_CONTACT and kind != "encaminhamento":

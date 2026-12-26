@@ -6,15 +6,18 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from bootstrap import build_context
-from integrations.job_sources import build_sources, load_watchlist
+from bootstrap import build_context, build_fetcher
 from modules import followup_manager, reporting
 from modules.demo import purge_demo, seed_demo
-from modules.job_search import import_pasted, ingest, is_relevant_title, read_csv_jobs, rescore_all
+from modules.job_import import import_from_url
+from modules.job_search import import_pasted, ingest, read_csv_jobs, rescore_all
 from modules.logging_utils import get_logger
 from modules.outreach import OutreachError
+from modules.posting_checker import check_postings
+from modules.profile import Profile
+from modules.profile_builder import draft_profile_from_text, suggest_queries
 from modules.recruiter_finder import add_contact, contacts_from_job_posting, mark_do_not_contact
-from modules.resume_analyzer import extract_pdf_text, format_report
+from modules.resume_analyzer import extract_pdf_text, format_report, market_gaps
 
 log = get_logger("cli")
 
@@ -35,6 +38,87 @@ def cmd_profile(ctx, a):
     print(format_report(ctx.profile, text))
 
 
+def cmd_onboard(ctx, a):
+    import yaml
+
+    text = extract_pdf_text(a.pdf)
+    ai = ctx.ai if a.use_ai else None
+    draft = draft_profile_from_text(text, ai=ai)
+    out_path = Path(a.out)
+    out_path.write_text(yaml.safe_dump(draft, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    queries = suggest_queries(Profile(draft))
+    print(f"Rascunho salvo em {out_path} (revise e confirme as skills antes de usar).")
+    print("Queries sugeridas:", ", ".join(queries) or "-")
+
+
+def cmd_import_url(ctx, a):
+    rep, parsed = import_from_url(ctx.db, ctx.profile, build_fetcher(ctx.settings), a.url)
+    print(f"{rep.new} nova(s) | {rep.duplicates} duplicada(s) | {parsed.get('title')} @ {parsed.get('company')}")
+
+
+def cmd_gaps(ctx, a):
+    rows = market_gaps(ctx.db, min_score=a.min_score, include_demo=not a.no_demo, top_n=a.top)
+    if not rows:
+        print("Nenhuma lacuna registrada nas vagas.")
+        return
+    for name, cnt, pct in rows:
+        print(f"- {name}: {cnt} vaga(s) ({pct}%)")
+
+
+def cmd_check_postings(ctx, a):
+    stats = check_postings(ctx.db, build_fetcher(ctx.settings), max_age_days=a.max_age_days, limit=a.limit)
+    print(stats)
+
+
+def cmd_research(ctx, a):
+    from modules.company_research import discover_careers_links, suggested_queries, upsert_company
+    from modules.recruiter_finder import contacts_from_official_page
+
+    upsert_company(ctx.db, a.company, website=a.website)
+    fetcher = build_fetcher(ctx.settings)
+    links = discover_careers_links(fetcher, a.website)
+    print("Links de carreiras:", links or "nenhum encontrado")
+    if a.scan_careers:
+        total = 0
+        for link in links:
+            try:
+                ids = contacts_from_official_page(ctx.db, fetcher, a.company, link, opportunity_id=a.opp)
+                print(f"  [{link}] {len(ids)} contato(s)")
+                total += len(ids)
+            except Exception as exc:
+                print(f"  [{link}] erro: {type(exc).__name__}")
+        print(f"Total de contatos encontrados: {total}")
+    print("Consultas manuais sugeridas:")
+    for q in suggested_queries(a.company):
+        print(" -", q)
+
+
+def cmd_kit(ctx, a):
+    from modules.application_kit import build_kit
+
+    opp = ctx.db.get("opportunities", a.opp)
+    if not opp:
+        raise OutreachError(f"oportunidade {a.opp} não encontrada")
+    resume_text = None
+    attach = ctx.outreach.attachment_for(opp.get("area"))
+    if attach and Path(attach).suffix.lower() == ".pdf" and Path(attach).exists():
+        resume_text = extract_pdf_text(attach)
+    kit = build_kit(ctx.profile, opp, resume_text=resume_text, ai=ctx.ai)
+    print(f"=== NOTA LINKEDIN ({len(kit.linkedin_note)}/300) ===\n{kit.linkedin_note}\n")
+    print(f"=== MENSAGEM LINKEDIN ({len(kit.linkedin_message)}/800) ===\n{kit.linkedin_message}\n")
+    print("=== RESPOSTAS DE FORMULÁRIO ===")
+    for q, ans in kit.form_answers.items():
+        print(f"\nP: {q}\nR: {ans}")
+    print("\n=== ATS ===")
+    for k, vals in kit.ats.items():
+        print(f"- {k}: {', '.join(vals) or '-'}")
+    print("\n=== CHECKLIST ===")
+    for c in kit.checklist:
+        print(f"- {c}")
+    if kit.errors:
+        print("\nERROS:", "; ".join(kit.errors))
+
+
 def cmd_import_jobs(ctx, a):
     rep = ingest(ctx.db, ctx.profile, read_csv_jobs(a.csv), source="csv")
     print(f"{rep.new} novas | {rep.duplicates} duplicadas")
@@ -47,16 +131,10 @@ def cmd_add_job(ctx, a):
 
 
 def cmd_fetch_jobs(ctx, a):
-    sources = build_sources(ctx.settings, load_watchlist(ctx.settings.watchlist_path), title_filter=is_relevant_title)
-    if not sources:
-        print("Nenhuma fonte configurada (watchlist.yaml / chaves no .env). Use import-jobs ou add-job.")
-        return
-    for src in sources:
-        try:
-            rep = ingest(ctx.db, ctx.profile, src.fetch(), source=src.name, only_relevant=True)
-            print(f"[{src.name}] {rep.new} novas | {rep.duplicates} duplicadas | {rep.skipped_irrelevant} irrelevantes")
-        except Exception as exc:  # uma fonte fora do ar não derruba as demais
-            log.warning("fonte %s falhou: %s", src.name, type(exc).__name__)
+    from modules.jobs_runner import fetch_all
+
+    for line in fetch_all(ctx):
+        print(line)
 
 
 def cmd_rescore(ctx, a):
@@ -119,18 +197,34 @@ def cmd_dnc(ctx, a):
 
 def cmd_daily(ctx, a):
     """Rotina agendável. NUNCA envia e-mails: só busca, pontua, sincroniza respostas e sugere ações."""
-    cmd_fetch_jobs(ctx, a)
-    created = 0
-    for row in ctx.db.query("SELECT id FROM opportunities WHERE score >= 70 AND passes_filters = 1 AND crm_status = 'Oportunidade identificada'"):
-        created += len(contacts_from_job_posting(ctx.db, row["id"]))
-    print(f"contatos publicados nas vagas: {created}")
-    try:
-        print(f"respostas novas: {ctx.outreach.sync_replies()}")
-    except Exception as exc:
-        log.warning("não foi possível sincronizar respostas: %s", type(exc).__name__)
-    print("CRM:", followup_manager.refresh_crm(ctx.db, ctx.settings, date.today()))
-    cmd_followups(ctx, a)
-    cmd_review(ctx, a)
+    from modules.jobs_runner import run_daily
+
+    for line in run_daily(ctx):
+        print(line)
+
+
+def cmd_doctor(ctx, a):
+    from modules.health import run_checks
+
+    tag = {"ok": "OK", "warn": "WARN", "error": "ERROR"}
+    for c in run_checks(ctx, call_ai=a.test_ai):
+        print(f"[{tag.get(c.level, c.level)}] {c.name}: {c.detail}")
+
+
+def cmd_eval_ai(ctx, a):
+    from modules.ai_eval import run_ai_eval
+
+    res = run_ai_eval(ctx.profile, ctx.ai, n=a.n, out_path=Path(a.out))
+    if not res["ran"]:
+        print(f"Avaliação de IA ignorada: {res['reason']}.")
+        return
+    print(
+        f"Total: {res['total']} | IA aceita: {res['ai_accepted']} ({res['ai_accepted_pct']}%) | "
+        f"Reprovada nos guardrails: {res['guardrail_rejected']} ({res['guardrail_rejected_pct']}%) | "
+        f"Falhas IA: {res['ai_failed']} ({res['ai_failed_pct']}%) | "
+        f"Saída limpa: {res['clean_final']} ({res['clean_final_pct']}%)"
+    )
+    print(f"Relatório salvo em {res['report_path']}")
 
 
 def cmd_seed_demo(ctx, a):
@@ -165,6 +259,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     add("init", cmd_init, "inicializa banco e confere o perfil")
     add("profile", cmd_profile, "matriz de cargos e conferência do PDF").add_argument("--pdf")
+    p = add("onboard", cmd_onboard, "gera rascunho de profile.yaml a partir de um currículo PDF")
+    p.add_argument("--pdf", required=True); p.add_argument("--out", default="profile.draft.yaml")
+    p.add_argument("--use-ai", action="store_true")
+    add("import-url", cmd_import_url, "importa uma vaga a partir de sua URL").add_argument("url")
+    p = add("gaps", cmd_gaps, "lista competências mais ausentes nas vagas salvas")
+    p.add_argument("--min-score", type=float, default=0); p.add_argument("--no-demo", action="store_true"); p.add_argument("--top", type=int, default=15)
+    p = add("check-postings", cmd_check_postings, "verifica se as URLs das vagas ainda estão abertas")
+    p.add_argument("--max-age-days", type=int, default=3); p.add_argument("--limit", type=int, default=30)
+    p = add("research", cmd_research, "descobre links de carreiras e contatos no site oficial da empresa")
+    p.add_argument("--company", required=True); p.add_argument("--website", required=True)
+    p.add_argument("--opp", type=int); p.add_argument("--scan-careers", action="store_true")
+    add("kit", cmd_kit, "gera kit de candidatura para vagas sem e-mail").add_argument("--opp", type=int, required=True)
     add("import-jobs", cmd_import_jobs, "importa vagas de um CSV").add_argument("csv")
     p = add("add-job", cmd_add_job, "cadastra uma vaga colando a descrição")
     p.add_argument("--title", required=True); p.add_argument("--company", required=True)
@@ -189,6 +295,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("do-not-contact", cmd_dnc, "marca contato como não contatar")
     p.add_argument("contact", type=int); p.add_argument("--reason")
     add("daily", cmd_daily, "rotina diária (nunca envia)")
+    add("doctor", cmd_doctor, "verifica saúde da configuração").add_argument("--test-ai", action="store_true")
+    p = add("eval-ai", cmd_eval_ai, "avalia IA + guardrails em vagas demo e com prompt injection")
+    p.add_argument("--n", type=int, default=6); p.add_argument("--out", default="data/eval_report.md")
     add("seed-demo", cmd_seed_demo, "carrega dados fictícios (simulação)")
     add("purge-demo", cmd_purge_demo, "remove dados fictícios")
     add("export", cmd_export, "exporta CSVs").add_argument("--dir", default="data/export")
@@ -204,6 +313,8 @@ def main(argv=None) -> int:
     except OutreachError as exc:
         print(f"BLOQUEADO: {exc}", file=sys.stderr)
         return 2
+    finally:
+        ctx.db.close()
     return 0
 
 

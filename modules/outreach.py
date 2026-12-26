@@ -11,7 +11,6 @@ Garantias implementadas aqui:
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -19,16 +18,13 @@ from typing import Callable, Optional
 
 from database.db import Database
 from database.models import FIRST_CONTACT_KINDS
+from modules.email_checks import has_mx
 from modules.email_generator import generate_email
 from modules.followup_manager import followup_due_date
-from modules.guardrails import validate_email
+from modules.gmail_client import OPT_OUT_RE, classify_message
+from modules.guardrails import GuardrailReport, validate_email
 from modules.profile import Profile
 from modules.recruiter_finder import advance_crm, mark_do_not_contact, sendable, set_crm
-
-_OPT_OUT = re.compile(
-    r"n[aã]o (?:envie|enviem|entre|entrem|me contate|me procure)|pare de (?:enviar|me)|remov(?:a|er|am) (?:meu|o meu|me)|descadastr|unsubscribe|stop (?:emailing|contacting)|do not contact|don't contact",
-    re.I,
-)
 
 
 class OutreachError(Exception): ...
@@ -42,17 +38,26 @@ class GuardrailFailed(OutreachError): ...
 
 class Outreach:
     def __init__(self, db: Database, settings, profile: Profile, gmail, ai=None,
-                 clock: Callable[[], datetime] = datetime.now):
+                 clock: Callable[[], datetime] = datetime.now, profile_is_example: bool = False):
         self.db, self.settings, self.profile, self.gmail, self.ai, self.clock = db, settings, profile, gmail, ai, clock
+        self.profile_is_example = profile_is_example
 
     # ------------------------------------------------------------ utilidades
     def _ts(self) -> str:
         return self.clock().isoformat(timespec="seconds")
 
+    def attachment_for(self, area: Optional[str] = None) -> Optional[str]:
+        area_map = getattr(self.settings, "resume_attachments", None) or {}
+        if area and area in area_map:
+            ap = Path(area_map[area])
+            if ap.exists():
+                return str(ap)
+        p = self.settings.resume_attachment
+        return str(p) if p and Path(p).exists() else None
+
     @property
     def attachment_path(self) -> Optional[str]:
-        p = self.settings.resume_attachment
-        return str(p) if p and Path(p).exists() else None  # só afirma anexo se o arquivo existe
+        return self.attachment_for(None)
 
     def _email(self, email_id: int) -> dict:
         em = self.db.get("emails", email_id)
@@ -68,6 +73,20 @@ class Outreach:
         if not rep.ok:
             raise GuardrailFailed("; ".join(rep.errors))
         return rep.warnings
+
+    def preview_check(self, email_id: int, subject: str, body: str) -> GuardrailReport:
+        """Executa os guardrails em modo prévia (sem lançar exceção)."""
+        em = self._email(email_id)
+        contact = self.db.get("contacts", em["contact_id"]) or {}
+        opp = self.db.get("opportunities", em["opportunity_id"]) if em["opportunity_id"] else {}
+        return validate_email(
+            subject,
+            body,
+            self.profile,
+            kind=em["kind"],
+            has_attachment=bool(em["attachment_path"]),
+            ignore_terms=[(opp or {}).get("title", ""), (opp or {}).get("company", ""), contact.get("company", "")],
+        )
 
     # ----------------------------------------------------------- quotas
     def sent_counts(self) -> tuple[int, int]:
@@ -109,7 +128,8 @@ class Outreach:
         ):
             raise DuplicateContact("já existe um primeiro contato para este recrutador")
         opp = self.db.get("opportunities", opportunity_id) if opportunity_id else None
-        attach = self.attachment_path
+        resolved_area = area or (opp.get("area") if opp else None)
+        attach = self.attachment_for(resolved_area)
         draft = generate_email(self.profile, contact, opp, kind, language, with_attachment=bool(attach),
                                ai=self.ai, area=area)
         if draft.errors:
@@ -182,6 +202,10 @@ class Outreach:
         ok, why = sendable(contact)
         if not ok:
             raise ContactNotSendable(why)
+        if not self.settings.is_simulation and not contact.get("is_demo"):
+            _, _, domain = (contact.get("email") or "").partition("@")
+            if domain and has_mx(domain) is False:
+                raise ContactNotSendable("domínio sem registro MX")
         self._check(em, contact)
         self.db.update("emails", email_id, {"status": "aprovado", "approved_at": self._ts()})
         self.db.event("email", email_id, "aprovado", "aprovação explícita do usuário")
@@ -206,6 +230,8 @@ class Outreach:
         mode = self.settings.gmail_mode
         if mode == "drafts":
             raise SendBlocked("modo 'drafts': envio desabilitado (use GMAIL_MODE=live para enviar)")
+        if mode == "live" and self.profile_is_example:
+            raise SendBlocked("perfil de exemplo não pode enviar e-mails em modo live")
         contact = self.db.get("contacts", em["contact_id"])
         if mode == "live" and contact.get("is_demo"):
             raise SendBlocked("contato de demonstração nunca é enviado em modo live")
@@ -249,20 +275,33 @@ class Outreach:
             return bool(em.get("reply_detected"))
         found = False
         for r in self.gmail.thread_replies(em["gmail_thread_id"], self._my_email()):
-            if r["kind"] == "bounce":
+            kind = r.get("kind")
+            if not kind or kind == "reply":
+                kind = classify_message(
+                    r.get("from", ""), r.get("subject", ""), r.get("snippet", ""), r.get("headers")
+                )
+            if kind == "bounce":
                 self.db.update("contacts", em["contact_id"], {"email_status": "nao_verificado"})
                 self.db.event("email", em["id"], "devolvido", "e-mail devolvido (bounce); contato marcado como não verificado")
                 if em["opportunity_id"]:
                     set_crm(self.db, em["opportunity_id"], "Em análise", "E-mail devolvido: verificar contato")
                 continue
+            if kind == "auto_reply":
+                self.db.event("email", em["id"], "resposta_automatica", (r.get("subject") or r.get("snippet") or "")[:120])
+                continue
             found = True
-            self.db.update("emails", em["id"], {"reply_detected": 1, "reply_snippet": (r.get("snippet") or "")[:300]})
-            self.db.event("email", em["id"], "resposta", "resposta detectada")
+            snip = (r.get("snippet") or "")[:300]
+            self.db.update("emails", em["id"], {"reply_detected": 1, "reply_snippet": snip, "reply_kind": kind})
+            self.db.event("email", em["id"], "resposta", f"classificacao={kind}")
+            next_action = "Ler e responder pessoalmente"
+            if kind == "positive":
+                next_action = "Responder e agendar conversa"
+            elif kind == "negative":
+                next_action = "Considerar encerrar"
             if em["opportunity_id"]:
-                set_crm(self.db, em["opportunity_id"], "Resposta recebida", "Ler e responder pessoalmente")
-            if _OPT_OUT.search(r.get("snippet") or ""):
+                set_crm(self.db, em["opportunity_id"], "Resposta recebida", next_action)
+            if kind == "opt_out" or OPT_OUT_RE.search(snip):
                 mark_do_not_contact(self.db, em["contact_id"], "pedido de não contato detectado na resposta")
-            # follow-up pendente deixa de fazer sentido
             self.db.execute(
                 "UPDATE emails SET status='descartado' WHERE contact_id=? AND kind='followup' AND status IN ('aguardando_aprovacao','aprovado')",
                 [em["contact_id"]],
@@ -271,5 +310,9 @@ class Outreach:
         return found
 
     def sync_replies(self) -> int:
-        rows = self.db.query("SELECT * FROM emails WHERE status='enviado' AND reply_detected=0 AND gmail_thread_id IS NOT NULL")
+        sim = int(self.settings.is_simulation)
+        rows = self.db.query(
+            "SELECT * FROM emails WHERE status='enviado' AND reply_detected=0 AND gmail_thread_id IS NOT NULL AND simulated=?",
+            [sim],
+        )
         return sum(1 for em in rows if self._sync_one(em))

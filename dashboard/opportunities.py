@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import tempfile
-
 import streamlit as st
 
-from database.models import CRM_STATUSES
 from dashboard.common import include_demo, jload, mode_banner
+from database.models import CRM_STATUSES
 from modules.job_matcher import CRITERIA_LABELS
-from modules.job_search import import_pasted, ingest, read_csv_jobs
+from modules.job_search import import_pasted, ingest, read_csv_text
 from modules.outreach import OutreachError
-from modules.recruiter_finder import advance_crm, contacts_from_job_posting, sendable, set_crm
+from modules.recruiter_finder import contacts_from_job_posting, sendable, set_crm
 from modules.skill_extractor import AREA_LABELS, display_name
 
 
@@ -47,8 +45,9 @@ def render(ctx) -> None:
     view = view.sort_values("score", ascending=False)
 
     st.caption(f"{len(view)} de {len(df)} vagas")
-    st.dataframe(
+    ev = st.dataframe(
         view.drop(columns=["passes_filters", "is_demo"]), hide_index=True,
+        on_select="rerun", selection_mode="single-row", key="opp_table",
         column_config={"url": st.column_config.LinkColumn("Link oficial"), "score": st.column_config.NumberColumn("Score", format="%.1f")},
     )
 
@@ -56,8 +55,10 @@ def render(ctx) -> None:
     ids = list(view["id"])
     if not ids:
         return
+    sel_rows = list(getattr(getattr(ev, "selection", None), "rows", None) or [])
+    sel_idx = sel_rows[0] if sel_rows and 0 <= sel_rows[0] < len(ids) else 0
     labels = {int(r.id): f"[{r.score:.0f}] {r.title} — {r.company}" for r in view.itertuples()}
-    oid = int(st.selectbox("Vaga", ids, format_func=lambda i: labels[int(i)]))
+    oid = int(st.selectbox("Vaga", ids, index=sel_idx, format_func=lambda i: labels[int(i)]))
     opp = ctx.db.get("opportunities", oid)
     st.markdown(f"**{opp['title']}** · {opp['company']} · {opp['location'] or '—'} · {opp['modality']} · {opp['seniority']}")
     st.write(f"**{opp['score']}/100 — {opp['score_label']}**")
@@ -82,12 +83,14 @@ def render(ctx) -> None:
     if st.button("Procurar e-mails publicados na descrição da vaga"):
         found = contacts_from_job_posting(ctx.db, oid)
         st.success(f"{len(found)} contato(s) com fonte verificável.") if found else st.info("Nenhum e-mail publicado no texto da vaga.")
+    _company_research_expander(ctx, opp)
     _contact_form(ctx, opp)
 
     contacts = ctx.db.query("SELECT * FROM contacts WHERE company_key = ? ORDER BY id", [opp["company_key"]])
     usable = [c for c in contacts if sendable(c)[0]]
     if not usable:
         st.info("Sem contato com e-mail verificável para esta empresa. Registre o link/formulário oficial ou um contato com fonte.")
+        _application_kit_section(ctx, opp)
         return
     cid = int(st.selectbox("Contato", [c["id"] for c in usable],
                            format_func=lambda i: next(f"{c['name'] or 'Recrutamento'} <{c['email']}> ({c['email_status']})" for c in usable if c["id"] == i)))
@@ -100,6 +103,97 @@ def render(ctx) -> None:
             st.success(f"E-mail {eid} preparado. Revise na página *Revisão de e-mails*.")
         except OutreachError as exc:
             st.error(str(exc))
+    _application_kit_section(ctx, opp)
+
+
+def _company_research_expander(ctx, opp) -> None:
+    from bootstrap import build_fetcher
+    from modules.company_research import (
+        RobotsDisallowed,
+        discover_careers_links,
+        suggested_queries,
+        upsert_company,
+    )
+    from modules.recruiter_finder import contacts_from_official_page
+
+    oid = opp["id"]
+    with st.expander("Pesquisar site oficial da empresa"):
+        website = st.text_input("URL do site oficial da empresa", key=f"site_{oid}", placeholder="https://empresa.com.br")
+        links_key = f"career_links_{oid}"
+        if st.button("Buscar links de carreiras", key=f"find_careers_{oid}") and website.strip():
+            try:
+                upsert_company(ctx.db, opp["company"], website=website.strip())
+                fetcher = build_fetcher(ctx.settings)
+                links = discover_careers_links(fetcher, website.strip())
+                st.session_state[links_key] = links
+                if not links:
+                    st.info("Nenhum link de carreiras encontrado na página inicial.")
+            except RobotsDisallowed:
+                st.error("robots.txt não permite leitura automática deste site.")
+            except Exception as exc:
+                st.error(f"Erro ao pesquisar site ({type(exc).__name__}): {exc}")
+
+        for i, link in enumerate(st.session_state.get(links_key, [])):
+            lc, rc = st.columns([4, 1])
+            lc.write(link)
+            if rc.button("Ler esta página", key=f"scan_career_{oid}_{i}"):
+                try:
+                    upsert_company(ctx.db, opp["company"], website=website.strip() or "", careers_url=link)
+                    ids = contacts_from_official_page(
+                        ctx.db, build_fetcher(ctx.settings), opp["company"], link, opportunity_id=oid
+                    )
+                    st.success(f"{len(ids)} contato(s) encontrado(s) em {link}.") if ids else st.info("Nenhum e-mail publicado nesta página.")
+                except RobotsDisallowed:
+                    st.error(f"robots.txt bloqueou leitura de {link}.")
+                except Exception as exc:
+                    st.error(f"Erro ao ler página ({type(exc).__name__}): {exc}")
+
+        st.caption("Sugestões para pesquisa manual:")
+        for q in suggested_queries(opp["company"], AREA_LABELS.get(opp.get("area") or "X", "tecnologia")):
+            st.code(q, language=None)
+
+
+def _application_kit_section(ctx, opp) -> None:
+    from pathlib import Path
+
+    from modules.application_kit import build_kit
+    from modules.resume_analyzer import extract_pdf_text
+
+    with st.expander("Kit de candidatura (vagas sem e-mail)"):
+        resume_text = None
+        attach = ctx.outreach.attachment_for(opp.get("area"))
+        if attach and Path(attach).suffix.lower() == ".pdf" and Path(attach).exists():
+            try:
+                resume_text = extract_pdf_text(attach)
+            except Exception:
+                resume_text = None
+        try:
+            kit = build_kit(ctx.profile, opp, resume_text=resume_text, ai=ctx.ai)
+        except ValueError as exc:
+            st.warning(str(exc))
+            return
+        if kit.errors:
+            st.error("Alertas de guardrails no kit: " + "; ".join(kit.errors))
+        st.markdown(f"**Nota de conexão LinkedIn** ({len(kit.linkedin_note)}/300 chars)")
+        st.code(kit.linkedin_note, language=None)
+        st.markdown(f"**Mensagem LinkedIn / InMail** ({len(kit.linkedin_message)}/800 chars)")
+        st.code(kit.linkedin_message, language=None)
+        st.markdown("**Respostas sugeridas para formulário**")
+        for q, ans in kit.form_answers.items():
+            st.write(f"*{q}*")
+            st.code(ans, language=None)
+        st.markdown("**Comparação ATS**")
+        st.write("Na vaga e no currículo: " + (", ".join(kit.ats["na_vaga_e_no_curriculo"]) or "—"))
+        st.write("No perfil, mas fora do currículo: " + (", ".join(kit.ats["no_perfil_mas_fora_do_curriculo"]) or "—"))
+        st.write("Lacunas: " + (", ".join(kit.ats["lacunas"]) or "—"))
+        st.markdown("**Checklist**")
+        for item in kit.checklist:
+            st.write(f"- {item}")
+        if st.button("Marquei como candidatura enviada via portal", key=f"portal_done_{opp['id']}"):
+            set_crm(ctx.db, opp["id"], "Candidatura via portal", "Acompanhar retorno pelo portal")
+            ctx.db.event("opportunity", opp["id"], "candidatura_portal", "marcada manualmente no dashboard")
+            st.success("Status atualizado para 'Candidatura via portal'.")
+            st.rerun()
 
 
 def _contact_form(ctx, opp) -> None:
@@ -123,12 +217,29 @@ def _contact_form(ctx, opp) -> None:
 
 
 def _importer(ctx) -> None:
-    with st.expander("Importar vagas (CSV ou colar descrição)"):
+    with st.expander("Importar vagas (URL, CSV ou colar descrição)"):
+        with st.form("import_url_form"):
+            job_url = st.text_input("Colar link da vaga (respeita robots.txt)")
+            if st.form_submit_button("Importar por URL") and job_url.strip():
+                from bootstrap import build_fetcher
+                from modules.company_research import RobotsDisallowed
+                from modules.job_import import import_from_url
+
+                try:
+                    rep, parsed = import_from_url(ctx.db, ctx.profile, build_fetcher(ctx.settings), job_url.strip())
+                    if rep.new:
+                        st.success(f"Importada: {parsed.get('title')} — {parsed.get('company')}")
+                    elif rep.duplicates:
+                        st.info("Essa vaga já estava cadastrada (duplicada).")
+                    else:
+                        st.warning("Página lida, mas título ou empresa não foram encontrados. Use o formulário abaixo.")
+                except RobotsDisallowed as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error(f"Falha ao importar URL ({type(exc).__name__}): {exc}")
         up = st.file_uploader("CSV com colunas: cargo, empresa, local, link, descrição", type=["csv"])
         if up is not None and st.button("Importar CSV"):
-            with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as f:
-                f.write(up.getvalue())
-            rep = ingest(ctx.db, ctx.profile, read_csv_jobs(f.name), source="csv")
+            rep = ingest(ctx.db, ctx.profile, read_csv_text(up.getvalue().decode("utf-8-sig")), source="csv")
             st.success(f"{rep.new} nova(s), {rep.duplicates} duplicada(s).")
         with st.form("paste_job"):
             title = st.text_input("Cargo"); company = st.text_input("Empresa")

@@ -2,10 +2,13 @@
 secrets/*
 !secrets/.gitkeep
 data/*.db
+data/*.log
 *.db
 __pycache__/
 .venv/
 .pytest_cache/
 *.pdf
 profile.yaml
+profile.yaml.bak
+profile.draft.yaml
 watchlist.yaml

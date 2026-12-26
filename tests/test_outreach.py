@@ -6,15 +6,21 @@ from datetime import date, datetime, timedelta
 from email import message_from_bytes
 from unittest import mock
 
-from database.db import Database
 from modules import followup_manager, reporting
 from modules.followup_manager import add_business_days
 from modules.gmail_client import GmailClient, build_raw_message
 from modules.logging_utils import redact
-from modules.outreach import (ContactNotSendable, DuplicateContact, GuardrailFailed, LimitReached, NotApproved,
-                              OutreachError, SendBlocked)
+from modules.outreach import (
+    ContactNotSendable,
+    DuplicateContact,
+    GuardrailFailed,
+    LimitReached,
+    NotApproved,
+    OutreachError,
+    SendBlocked,
+)
 from modules.recruiter_finder import add_contact, mark_do_not_contact
-from tests.helpers import make_env, seed_contact, seed_opp
+from tests.helpers import TEST_PROFILE, make_env, seed_contact, seed_opp
 
 
 def prepared(out, db, profile, n=1, **kw):
@@ -329,7 +335,7 @@ class CliSmoke(unittest.TestCase):
     def test_demo_flow_and_send_block(self):
         import cli
         with tempfile.TemporaryDirectory() as d:
-            env = {"DB_PATH": os.path.join(d, "t.db"), "GMAIL_MODE": "simulation"}
+            env = {"DB_PATH": os.path.join(d, "t.db"), "GMAIL_MODE": "simulation", "PROFILE_PATH": str(TEST_PROFILE)}
             with mock.patch.dict(os.environ, env, clear=False):
                 self.assertEqual(cli.main(["init"]), 0)
                 self.assertEqual(cli.main(["seed-demo"]), 0)

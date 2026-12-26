@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,7 +98,7 @@ def ingest(db: Database, profile: Profile, raw_jobs: Iterable[dict], source: str
 
 def rescore_all(db: Database, profile: Profile) -> int:
     """Recalcula pontuações (use após editar o profile.yaml)."""
-    rows = db.query("SELECT id, title, description, location FROM opportunities")
+    rows = db.query("SELECT id, title, description, location, modality FROM opportunities")
     for r in rows:
         db.update("opportunities", r["id"], score_opportunity(r, profile).db_fields())
     return len(rows)
@@ -112,16 +113,19 @@ _COLS = {
 }
 
 
-def read_csv_jobs(path: str | Path) -> list[dict]:
+def read_csv_text(text: str) -> list[dict]:
     out = []
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        for row in csv.DictReader(fh):
-            low = {normalize(k).strip(): (v or "").strip() for k, v in row.items() if k}
-            rec = {}
-            for field_, aliases in _COLS.items():
-                rec[field_] = next((low[a] for a in aliases if low.get(a)), "")
-            out.append(rec)
+    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+        low = {normalize(k).strip(): (v or "").strip() for k, v in row.items() if k}
+        rec = {}
+        for field_, aliases in _COLS.items():
+            rec[field_] = next((low[a] for a in aliases if low.get(a)), "")
+        out.append(rec)
     return out
+
+
+def read_csv_jobs(path: str | Path) -> list[dict]:
+    return read_csv_text(Path(path).read_text(encoding="utf-8-sig"))
 
 
 def import_pasted(db: Database, profile: Profile, title: str, company: str, description: str,

@@ -1,0 +1,16 @@
+.venv
+.git
+.github
+secrets/*
+!secrets/.gitkeep
+.env
+*.db
+data/*.db
+data/*.log
+__pycache__
+.pytest_cache
+profile.yaml
+profile.yaml.bak
+profile.draft.yaml
+watchlist.yaml
+*.pdf

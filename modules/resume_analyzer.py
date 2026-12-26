@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Optional
+from pathlib import Path
+from typing import BinaryIO, Optional, Union
 
 from modules.profile import Profile
-from modules.skill_extractor import AREA_LABELS, display_name, extract_skills, normalize
+from modules.skill_extractor import display_name, extract_skills, normalize
 
 
-def extract_pdf_text(path: str) -> str:
+def extract_pdf_text(path: Union[str, Path, BinaryIO]) -> str:
     import pdfplumber
 
     with pdfplumber.open(path) as pdf:
@@ -89,6 +90,33 @@ def skill_gaps(profile: Profile, top_n: int = 10) -> list[tuple[str, int]]:
                 counts[s] = counts.get(s, 0) + 1
     ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
     return [(display_name(s), n) for s, n in ranked[:top_n]]
+
+
+def market_gaps(db, min_score: float = 0, only_passing: bool = True,
+                include_demo: bool = True, top_n: int = 15) -> list[tuple[str, int, float]]:
+    """Lacunas mais frequentes nas vagas REAIS salvas no banco (a partir de missing_json)."""
+    import json
+
+    clauses = ["score >= ?"]
+    params: list = [min_score]
+    if only_passing:
+        clauses.append("passes_filters = 1")
+    if not include_demo:
+        clauses.append("is_demo = 0")
+    rows = db.query(f"SELECT missing_json FROM opportunities WHERE {' AND '.join(clauses)}", params)
+    total = len(rows)
+    if not total:
+        return []
+    counts: dict[str, int] = {}
+    for r in rows:
+        try:
+            missing = json.loads(r.get("missing_json") or "[]")
+        except (TypeError, ValueError):
+            missing = []
+        for s in set(missing):
+            counts[s] = counts.get(s, 0) + 1
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [(display_name(s), n, round(100.0 * n / total, 1)) for s, n in ranked[:top_n]]
 
 
 def format_report(profile: Profile, pdf_text: Optional[str] = None) -> str:

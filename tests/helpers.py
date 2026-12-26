@@ -1,4 +1,5 @@
 from datetime import datetime
+from pathlib import Path
 
 from config import load_settings
 from database.db import Database
@@ -7,9 +8,11 @@ from modules.outreach import Outreach
 from modules.profile import load_profile
 from modules.recruiter_finder import add_contact
 
+TEST_PROFILE = Path(__file__).parent / "fixtures" / "profile.yaml"
+
 
 def make_settings(**env):
-    base = {"GMAIL_MODE": "simulation", "DB_PATH": ":memory:"}
+    base = {"GMAIL_MODE": "simulation", "DB_PATH": ":memory:", "PROFILE_PATH": str(TEST_PROFILE)}
     base.update(env)
     return load_settings(env=base, use_dotenv=False)
 
@@ -25,7 +28,7 @@ class Clock:
 def make_env(mode="simulation", now=datetime(2026, 11, 23, 10, 0), **env):
     settings = make_settings(GMAIL_MODE=mode, **env)
     db = Database(":memory:")
-    profile = load_profile("profile.yaml")
+    profile = load_profile(TEST_PROFILE)
     gmail = SimulatedGmail()
     clock = Clock(now)
     out = Outreach(db, settings, profile, gmail, clock=clock)

@@ -6,7 +6,7 @@ ambiente / arquivo .env. Nada sensível fica no código-fonte.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional
 
@@ -51,11 +51,18 @@ class Settings:
     resume_attachment: Optional[Path]
     anthropic_api_key: Optional[str]
     anthropic_model: str
-    adzuna_app_id: Optional[str]
-    adzuna_app_key: Optional[str]
-    adzuna_max_calls_per_run: int
-    http_delay_seconds: float
-    user_agent: str
+    ai_provider: str = "none"
+    ai_base_url: Optional[str] = None
+    ai_api_key: Optional[str] = None
+    ai_model: Optional[str] = None
+    adzuna_app_id: Optional[str] = None
+    adzuna_app_key: Optional[str] = None
+    adzuna_max_calls_per_run: int = 12
+    github_token: Optional[str] = None
+    http_delay_seconds: float = 1.0
+    user_agent: str = "job-outreach-automation/1.0 (uso pessoal; respeita robots.txt)"
+    resume_attachments: dict[str, Path] = field(default_factory=dict)
+    demo_mode: bool = False
 
     @property
     def is_simulation(self) -> bool:
@@ -77,13 +84,27 @@ def load_settings(env: Optional[Mapping[str, str]] = None, use_dotenv: bool = Tr
                 pass
         env = os.environ
 
+    demo_mode = str(env.get("DEMO_MODE") or "").strip().lower() in ("1", "true", "yes", "on")
     mode = (env.get("GMAIL_MODE") or "simulation").strip().lower()
-    if mode not in GMAIL_MODES:
+    if mode not in GMAIL_MODES or demo_mode:
         mode = "simulation"
 
     attach = env.get("RESUME_ATTACHMENT_PATH")
+    area_attachments: dict[str, Path] = {}
+    for area_code in ("A", "B", "C", "D"):
+        val = (env.get(f"RESUME_ATTACHMENT_PATH_{area_code}") or "").strip()
+        if val:
+            area_attachments[area_code] = _path(val, BASE_DIR)
+    anthropic_key = env.get("ANTHROPIC_API_KEY") or None
+    ai_provider_raw = (env.get("AI_PROVIDER") or "").strip().lower()
+    if ai_provider_raw in ("anthropic", "openai_compat", "none"):
+        ai_provider = ai_provider_raw
+    else:
+        ai_provider = "anthropic" if anthropic_key else "none"
+    raw_db_path = (env.get("DB_PATH") or "").strip()
+    db_path = ":memory:" if raw_db_path == ":memory:" else str(_path(raw_db_path or None, BASE_DIR / "data" / "outreach.db"))
     return Settings(
-        db_path=str(_path(env.get("DB_PATH"), BASE_DIR / "data" / "outreach.db")),
+        db_path=db_path,
         profile_path=_path(env.get("PROFILE_PATH"), BASE_DIR / "profile.yaml"),
         watchlist_path=_path(env.get("WATCHLIST_PATH"), BASE_DIR / "watchlist.yaml"),
         gmail_mode=mode,
@@ -93,11 +114,18 @@ def load_settings(env: Optional[Mapping[str, str]] = None, use_dotenv: bool = Tr
         client_secret_file=_path(env.get("GOOGLE_CLIENT_SECRET_FILE"), BASE_DIR / "secrets" / "client_secret.json"),
         token_file=_path(env.get("GOOGLE_TOKEN_FILE"), BASE_DIR / "secrets" / "token.json"),
         resume_attachment=_path(attach, BASE_DIR) if attach else None,
-        anthropic_api_key=env.get("ANTHROPIC_API_KEY") or None,
+        resume_attachments=area_attachments,
+        anthropic_api_key=anthropic_key,
         anthropic_model=env.get("ANTHROPIC_MODEL") or "claude-haiku-5-5",
+        ai_provider=ai_provider,
+        ai_base_url=(env.get("AI_BASE_URL") or "").strip() or None,
+        ai_api_key=(env.get("AI_API_KEY") or "").strip() or None,
+        ai_model=(env.get("AI_MODEL") or "").strip() or None,
         adzuna_app_id=env.get("ADZUNA_APP_ID") or None,
         adzuna_app_key=env.get("ADZUNA_APP_KEY") or None,
         adzuna_max_calls_per_run=_clamp_int(env.get("ADZUNA_MAX_CALLS_PER_RUN"), 12, 0, 100),
+        github_token=(env.get("GITHUB_TOKEN") or "").strip() or None,
         http_delay_seconds=float(env.get("HTTP_DELAY_SECONDS") or 1.0),
         user_agent=env.get("HTTP_USER_AGENT") or "job-outreach-automation/1.0 (uso pessoal; respeita robots.txt)",
+        demo_mode=demo_mode,
     )

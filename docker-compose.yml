@@ -1,0 +1,10 @@
+services:
+  jobreach:
+    build: .
+    ports:
+      - "8501:8501"
+    environment:
+      - DEMO_MODE=${DEMO_MODE:-0}
+      - GMAIL_MODE=${GMAIL_MODE:-simulation}
+    volumes:
+      - ./data:/app/data

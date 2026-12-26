@@ -6,10 +6,17 @@ from modules.company_research import PoliteFetcher, RobotsDisallowed, discover_c
 from modules.email_generator import generate_email
 from modules.guardrails import count_words, validate_email
 from modules.profile import load_profile
-from modules.recruiter_finder import (add_contact, add_contact_without_email, contacts_from_official_page,
-                                      contacts_from_job_posting, forget_contact, mark_do_not_contact, sendable,
-                                      validate_contact)
-from tests.helpers import seed_opp
+from modules.recruiter_finder import (
+    add_contact,
+    add_contact_without_email,
+    contacts_from_job_posting,
+    contacts_from_official_page,
+    forget_contact,
+    mark_do_not_contact,
+    sendable,
+    validate_contact,
+)
+from tests.helpers import TEST_PROFILE
 
 
 class ContactProvenance(unittest.TestCase):
@@ -44,7 +51,7 @@ class ContactProvenance(unittest.TestCase):
         self.assertEqual(db.scalar("SELECT COUNT(*) FROM contacts"), 0)
 
     def test_from_job_posting_and_no_email_contact(self):
-        db, p = Database(), load_profile("profile.yaml")
+        db, p = Database(), load_profile(TEST_PROFILE)
         from modules.job_search import ingest
         rep = ingest(db, p, [{"title": "Estágio em Dados", "company": "Acme", "url": "https://acme.com/v/1",
                               "description": "Python. Envie o currículo para talentos@acme.com.br"}], "t")
@@ -103,7 +110,7 @@ class PoliteFetching(unittest.TestCase):
         self.assertEqual(discover_careers_links(f, "https://acme.com/carreiras"), ["https://acme.com/trabalhe-conosco"])
 
 
-PROFILE = load_profile("profile.yaml")
+PROFILE = load_profile(TEST_PROFILE)
 CONTACT = {"name": "Mariana Souza", "company": "Acme"}
 
 
@@ -202,7 +209,7 @@ class AIRefinement(unittest.TestCase):
         return generate_email(PROFILE, CONTACT, opp(), "vaga", "pt")
 
     def test_clean_ai_text_accepted(self):
-        b = self.base()
+        self.base()
         text = ("Olá, Mariana.\n\nSou estudante de Sistemas de Informação na UFRPE e vi a vaga de Estágio em Dados na Acme, "
                 "que parece combinar bem com o que venho estudando. Em uma experiência anterior como auxiliar administrativo, desenvolvi em Python "
                 "uma automação que lia extratos bancários em PDF e usava Pandas para cruzar os nomes com o cadastro de alunos, "

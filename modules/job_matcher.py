@@ -7,8 +7,15 @@ from dataclasses import dataclass, field
 
 from modules.profile import LEVEL_LABEL, Profile
 from modules.skill_extractor import (
-    ADJACENT, TOOL_LIKE, classify_area, detect_language, detect_modality,
-    detect_seniority, display_name, extract_skills, job_skill_sets, normalize,
+    ADJACENT,
+    TOOL_LIKE,
+    classify_area,
+    detect_language,
+    detect_modality,
+    detect_seniority,
+    display_name,
+    job_skill_sets,
+    normalize,
 )
 
 WEIGHTS = {
@@ -73,6 +80,7 @@ class ScoreResult:
             "matched_json": json.dumps(self.matched, ensure_ascii=False),
             "missing_json": json.dumps(self.missing, ensure_ascii=False),
             "requirements_json": json.dumps(self.required, ensure_ascii=False),
+            "highlight_projects_json": json.dumps(self.highlight_projects, ensure_ascii=False),
             "justification": self.justification,
             "passes_filters": int(self.passes_filters), "filter_reason": self.filter_reason,
             "area": self.area, "seniority": self.seniority, "modality": self.modality, "language": self.language,

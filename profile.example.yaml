@@ -1,0 +1,155 @@
+# =============================================================================
+# PERFIL DE EXEMPLO — copie para profile.yaml (ou use `python cli.py onboard`)
+# Persona 100% fictícia. Itens com confirmed: false NÃO entram em pontuação nem
+# em e-mails. Envio em modo `live` é BLOQUEADO enquanto este arquivo estiver em uso.
+#
+# Níveis aceitos para skills:
+#   pratica_profissional  usado em trabalho real
+#   pratica_projeto       usado em projeto acadêmico/pessoal concreto
+#   familiaridade         conhecimento/uso pontual
+#   academico             estudado/certificado, sem projeto próprio
+# =============================================================================
+identity:
+  full_name: "Ana Exemplo"
+  location: "São Paulo, SP"
+  email: "ana.exemplo@example.com"
+  phone: "(11) 90000-0000"
+  linkedin_url: "https://www.linkedin.com/in/ana-exemplo"
+  github_url: "https://github.com/ana-exemplo"
+  portfolio_url: ""                 # opcional
+
+summary: >
+  Estudante de Sistemas de Informação com experiência prática em Python e Pandas,
+  automação de processos administrativos, APIs REST e desenvolvimento mobile; interesse em
+  desenvolvimento de software, dados e IA aplicada.
+
+education:
+  degree: "Bacharelado em Sistemas de Informação"
+  institution: "Universidade Federal Exemplo (UFE)"
+  short: "Sistemas de Informação (UFE)"
+  status: "cursando"
+  start: "2024-10"
+  expected_completion: "2028-12"
+  include_graduation_in_email: true
+
+experience:
+  - company: "Escola de Idiomas Exemplo"
+    role: "Monitora educacional e Auxiliar administrativa"
+    start: "2024-08"
+    end: "2026-07"
+    activities:
+      - "Suporte às atividades administrativas, atendimento e organização de documentos"
+      - "Automação em Python para a conferência mensal de pagamentos de matrícula"
+
+projects:
+  - id: automacao_pagamentos
+    name: "Automação da conferência mensal de pagamentos de matrícula"
+    context: "Escola de Idiomas Exemplo"
+    description: >
+      Script em Python que extraía nomes de responsáveis financeiros de extratos bancários em PDF
+      (PDFPlumber), tratava os dados e os cruzava com a tabela responsável-aluno (Pandas), gerando a
+      lista de alunos cujos pagamentos seriam conferidos depois no sistema administrativo.
+    # Usado como fallback quando evidence.<area> não estiver preenchido
+    pitch:
+      pt: "Em minha experiência como auxiliar administrativa em uma escola de idiomas, desenvolvi em Python uma automação que extraía dados de extratos bancários em PDF e os cruzava com cadastros usando Pandas, para apoiar a conferência mensal de pagamentos."
+      en: "As an administrative assistant at a language school, I built a Python automation that extracted data from PDF bank statements and cross-referenced it with student records using Pandas, to support the monthly payment check."
+    tags: [python, pandas, pdfplumber, automacao, etl, analise de dados, integracao de sistemas]
+    highlight_for_areas: [A, B]
+  - id: projeto_ml
+    name: "ClimaSaúde — aplicativo mobile e plataforma de Machine Learning"
+    context: "projeto acadêmico/pessoal"
+    description: >
+      Monitoramento de saúde e clima: correlaciona sintomas, dados meteorológicos e demográficos
+      para estimar riscos por meio de ML. App em React Native/Expo/TypeScript, backend em
+      Python/FastAPI (API REST), Supabase (PostgreSQL), dashboard com Dash e Plotly e
+      treinamento/avaliação de modelos com Scikit-Learn.
+    pitch:
+      pt: "No projeto ClimaSaúde, usei React Native, TypeScript, FastAPI, Scikit-Learn e um dashboard com Dash e Plotly."
+      en: "In my ClimaSaúde project, I used React Native, TypeScript, FastAPI, Scikit-Learn and built a Dash/Plotly dashboard."
+    tags: [react native, expo, typescript, python, fastapi, apis rest, supabase, postgresql, sql,
+           mobile, machine learning, scikit-learn, plotly, visualizacao de dados, analise de dados, bancos de dados]
+    highlight_for_areas: [B, D]
+
+# Frases factuais usadas nos e-mails e no Kit de Candidatura (revise para o seu perfil)
+pitch:
+  pt:
+    degree_phrase: "estudante de Bacharelado em Sistemas de Informação na Universidade Federal Exemplo (UFE)"
+    short_intro: "Sou estudante de Sistemas de Informação na UFE, com experiência prática em Python e Pandas e em automação de processos administrativos."
+    languages_sentence: "Possuo certificação Cambridge C1 Advanced (CAE) em inglês."
+  en:
+    degree_phrase: "a Bachelor's student in Information Systems at the Federal Example University (UFE)"
+    short_intro: "I'm an Information Systems student at UFE with hands-on experience in Python, Pandas and administrative process automation."
+    languages_sentence: "I hold the Cambridge C1 Advanced (CAE) certificate in English."
+
+# Parágrafos de evidência por área (A=Dados, B=Dev, C=QA, D=IA/ML, default=fallback)
+evidence:
+  A:
+    pt: "Em minha experiência como monitora e auxiliar administrativa em uma escola de idiomas, desenvolvi em Python uma automação que extraía dados de extratos bancários em PDF e os cruzava com cadastros usando Pandas, para apoiar a conferência mensal de pagamentos."
+    en: "As a monitor and administrative assistant at a language school, I built a Python automation that extracted data from PDF bank statements and cross-referenced it with student records using Pandas, to support the monthly payment check."
+  B:
+    pt: "Em minha experiência como auxiliar administrativa, desenvolvi em Python uma automação que integrava dados de extratos em PDF a cadastros internos. No projeto ClimaSaúde, usei React Native, TypeScript e FastAPI."
+    en: "As an administrative assistant, I built a Python automation that integrated data from PDF statements with internal records. In my ClimaSaúde project, I used React Native, TypeScript and FastAPI."
+  C:
+    pt: "Tenho base em lógica de programação, Python e APIs REST, além de experiência prática em rotinas de conferência de dados: desenvolvi uma automação em Python que cruzava informações de extratos em PDF com cadastros internos."
+    en: "I have a solid base in programming logic, Python and REST APIs, plus hands-on experience with data-checking routines: I built a Python automation that cross-referenced PDF statement data with internal records."
+  D:
+    pt: "No projeto ClimaSaúde, treinei e avaliei modelos com Scikit-Learn e criei um dashboard com Dash e Plotly; no trabalho, usei Pandas em uma automação de tratamento de dados."
+    en: "In my ClimaSaúde project, I trained and evaluated models with Scikit-Learn and built a Dash/Plotly dashboard; at work, I used Pandas in a data-processing automation."
+  default:
+    pt: "Em minha experiência como monitora e auxiliar administrativa em uma escola de idiomas, desenvolvi em Python uma automação que extraía dados de extratos bancários em PDF e os cruzava com cadastros usando Pandas, para apoiar a conferência mensal de pagamentos."
+    en: "As a monitor and administrative assistant at a language school, I built a Python automation that extracted data from PDF bank statements and cross-referenced it with student records using Pandas, to support the monthly payment check."
+
+# Regras extras de guardrails para impedir exageros específicos das suas experiências
+guardrails:
+  forbidden_claims:
+    - pattern: "aprovav\\w+|aprovei|approved (?:the )?payments|alterava o sistema|modificava o sistema|modified the (?:financial )?system"
+      reason: "descreve a automação como aprovando/alterando pagamentos (ela apenas preparava a conferência)"
+
+skills:
+  - {name: python,                level: pratica_profissional, source: pdf, confirmed: true, evidence: "Automação no trabalho; backend FastAPI"}
+  - {name: pandas,                level: pratica_profissional, source: pdf, confirmed: true, evidence: "Cruzamento de dados na automação"}
+  - {name: automacao,             level: pratica_profissional, source: pdf, confirmed: true, evidence: "Automação da conferência mensal"}
+  - {name: integracao de sistemas, level: pratica_profissional, source: briefing, confirmed: true, evidence: "Integração de PDFs e API REST"}
+  - {name: analise de dados,      level: pratica_profissional, source: pdf, confirmed: true, evidence: "Tratamento de dados"}
+  - {name: pdfplumber,            level: pratica_profissional, source: pdf, confirmed: true, evidence: "Extração de extratos em PDF"}
+  - {name: numpy,                 level: pratica_profissional, source: pdf, confirmed: true, evidence: "Listado nas competências"}
+  - {name: scikit-learn,          level: pratica_projeto,      source: pdf, confirmed: true, evidence: "Modelos no ClimaSaúde"}
+  - {name: machine learning,      level: pratica_projeto,      source: pdf, confirmed: true, evidence: "ClimaSaúde"}
+  - {name: plotly,                level: pratica_projeto,      source: pdf, confirmed: true, evidence: "Dashboard Dash/Plotly"}
+  - {name: sql,                   level: pratica_projeto,      source: pdf, confirmed: true, evidence: "PostgreSQL/Supabase"}
+  - {name: postgresql,            level: pratica_projeto,      source: pdf, confirmed: true, evidence: "Supabase (PostgreSQL)"}
+  - {name: supabase,              level: pratica_projeto,      source: pdf, confirmed: true, evidence: "ClimaSaúde"}
+  - {name: mongodb,               level: pratica_projeto,      source: pdf, confirmed: true, evidence: "Citado no resumo"}
+  - {name: couchdb,               level: pratica_projeto,      source: pdf, confirmed: true, evidence: "Listado nas competências"}
+  - {name: typescript,            level: pratica_projeto,      source: pdf, confirmed: true, evidence: "ClimaSaúde"}
+  - {name: react native,          level: pratica_projeto,      source: pdf, confirmed: true, evidence: "ClimaSaúde"}
+  - {name: expo,                  level: pratica_projeto,      source: pdf, confirmed: true, evidence: "ClimaSaúde"}
+  - {name: fastapi,               level: pratica_projeto,      source: pdf, confirmed: true, evidence: "Backend ClimaSaúde"}
+  - {name: apis rest,             level: pratica_projeto,      source: pdf, confirmed: true, evidence: "Comunicação app-backend"}
+  - {name: git,                   level: pratica_projeto,      source: pdf, confirmed: true, evidence: "Git e GitHub"}
+  - {name: aws,                   level: academico,            source: pdf, confirmed: true, evidence: "AWS Academy"}
+  - {name: ci/cd,                 level: familiaridade,        source: pdf, confirmed: true, evidence: "Listado nas competências"}
+  - {name: scrum,                 level: familiaridade,        source: pdf, confirmed: true, evidence: "Listado nas competências"}
+  - {name: kanban,                level: familiaridade,        source: pdf, confirmed: true, evidence: "Listado nas competências"}
+  - {name: algoritmos e estruturas de dados, level: academico, source: briefing, confirmed: true, evidence: "Disciplina"}
+  - {name: orientacao a objetos,  level: academico,            source: briefing, confirmed: true, evidence: "Base acadêmica"}
+  - {name: redis,                 level: familiaridade,        source: briefing, confirmed: false, evidence: "Exemplo não confirmado"}
+  - {name: react,                 level: familiaridade,        source: briefing, confirmed: false, evidence: "Exemplo não confirmado"}
+
+languages:
+  - {name: "Inglês", level: "C1", certification: "Cambridge English: Advanced (CAE)"}
+
+certifications:
+  - "AWS Academy Cloud Foundations"
+  - "AWS Academy Cloud Architecting"
+  - "Cambridge English: Advanced (CAE) — C1"
+
+preferences:
+  accept_modalities: ["remota", "híbrida", "presencial"]
+  accept_locations: ["recife", "pernambuco", "olinda", "jaboatao", "paulista", "camaragibe", "pe"]
+  remote_anywhere_in_brazil: true
+  blocked_seniority: ["sênior"]
+
+email:
+  include_phone: false
+  include_graduation: true

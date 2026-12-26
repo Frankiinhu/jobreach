@@ -6,6 +6,7 @@ CRM_STATUSES = [
     "Contato identificado",
     "E-mail preparado",
     "Aguardando aprovação",
+    "Candidatura via portal",
     "E-mail enviado",
     "Resposta recebida",
     "Processo seletivo iniciado",

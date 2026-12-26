@@ -10,7 +10,7 @@ from modules.demo import seed_demo
 from modules.gmail_client import SimulatedGmail
 from modules.outreach import Outreach
 from modules.profile import load_profile
-from tests.helpers import make_settings
+from tests.helpers import TEST_PROFILE, make_settings
 
 
 class _Noop:
@@ -45,6 +45,8 @@ class FakeSt:
     def text_area(self, label, value="", **k): return value
     def slider(self, label, min_value=0, max_value=100, value=0, **k): return value
     def file_uploader(self, *a, **k): return None
+    def data_editor(self, data, *a, **k): return data
+    def container(self, *a, **k): return Container()
     def __getattr__(self, name): return _Noop()
 
 
@@ -59,17 +61,17 @@ class DashboardSmoke(unittest.TestCase):
         fake = FakeSt()
         with mock.patch.dict(sys.modules, {"streamlit": fake}):
             names = ["dashboard.common", "dashboard.overview", "dashboard.opportunities", "dashboard.contacts",
-                     "dashboard.email_review", "dashboard.reports"]
+                     "dashboard.email_review", "dashboard.reports", "dashboard.settings"]
             for n in names:
                 sys.modules.pop(n, None)
             mods = {n.split(".")[1]: importlib.import_module(n) for n in names}
             s = make_settings()
-            db, p, g = Database(), load_profile("profile.yaml"), SimulatedGmail()
+            db, p, g = Database(), load_profile(TEST_PROFILE), SimulatedGmail()
             ctx = AppContext(s, db, p, g, Outreach(db, s, p, g))
             for empty in (True, False):          # primeiro sem dados, depois com dados de demonstração
                 if not empty:
                     seed_demo(ctx)
-                for page in ("overview", "opportunities", "contacts", "email_review", "reports"):
+                for page in ("overview", "opportunities", "contacts", "email_review", "reports", "settings"):
                     mods[page].render(ctx)
             for n in names:
                 sys.modules.pop(n, None)

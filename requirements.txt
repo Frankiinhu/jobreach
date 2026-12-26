@@ -16,5 +16,8 @@ google-auth-httplib2>=0.2
 # IA opcional (geração/refinamento de e-mails)
 anthropic>=0.40
 
+# Validação opcional de MX DNS
+dnspython>=2.4
+
 # Testes
 pytest>=7.4

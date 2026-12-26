@@ -8,14 +8,14 @@ from integrations.job_sources.greenhouse import GreenhouseSource
 from integrations.job_sources.lever import LeverSource
 from modules.job_search import import_pasted, ingest, is_relevant_title, read_csv_jobs
 from modules.profile import load_profile
-from tests.helpers import make_settings
+from tests.helpers import TEST_PROFILE, make_settings
 
 
 class FakeHttp:
     def __init__(self, routes):
         self.routes, self.calls = routes, []
 
-    def get_json(self, url, params=None):
+    def get_json(self, url, params=None, headers=None):
         self.calls.append((url, params))
         return self.routes[url]
 
@@ -67,11 +67,12 @@ class Sources(unittest.TestCase):
         self.assertEqual(html_to_text("&lt;p&gt;A&amp;nbsp;B&lt;/p&gt;&lt;li&gt;C&lt;/li&gt;"), "A B\nC")
 
     def test_csv_and_paste_import(self):
-        import os, tempfile
+        import os
+        import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8") as f:
             f.write("Cargo,Empresa,Local,Link,Descrição\nEstágio em Dados,Acme,Recife,https://a.com/1,Python e Pandas\n")
         try:
-            db, p = Database(), load_profile("profile.yaml")
+            db, p = Database(), load_profile(TEST_PROFILE)
             rows = read_csv_jobs(f.name)
             self.assertEqual(rows[0]["company"], "Acme")
             self.assertEqual(ingest(db, p, rows, "csv").new, 1)
