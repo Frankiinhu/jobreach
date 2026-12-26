@@ -1,0 +1,6 @@
+Nenhuma fonte configurada (watchlist.yaml / chaves no .env). Use import-jobs ou add-job.
+contatos publicados nas vagas: 0
+respostas novas: 0
+CRM: {'follow_up_pendente': 0, 'sem_retorno': 0}
+Nenhum follow-up pendente.
+Cota restante: {'hoje': 5, 'semana': 20, 'enviados_hoje': 0, 'enviados_7_dias': 0}

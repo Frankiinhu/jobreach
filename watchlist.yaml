@@ -1,0 +1,27 @@
+# Fontes de vagas. Só APIs oficiais/públicas; nada de scraping de LinkedIn, Indeed etc.
+# Para vagas de outros sites, use a importação manual (CSV ou colar a descrição no dashboard).
+#
+# Greenhouse: o "token" é o trecho final de job-boards.greenhouse.io/<token>
+# Lever:      o "token" é o trecho final de jobs.lever.co/<token>
+# NÃO invente tokens: confirme abrindo a página de carreiras da empresa.
+greenhouse: []
+  # - {name: "Nome da Empresa", token: "token-do-board"}
+lever: []
+  # - {name: "Nome da Empresa", token: "slug-lever"}
+
+# Adzuna (agregador; exige ADZUNA_APP_ID e ADZUNA_APP_KEY no .env)
+adzuna:
+  enabled: false
+  country: br
+  where: "Recife"
+  max_days_old: 30
+  results_per_page: 20
+  queries:
+    - "estágio análise de dados"
+    - "estágio python"
+    - "analista de dados júnior"
+    - "desenvolvedor python júnior"
+    - "estágio engenharia de dados"
+    - "estágio desenvolvimento de software"
+    - "estágio QA"
+    - "estágio machine learning"
