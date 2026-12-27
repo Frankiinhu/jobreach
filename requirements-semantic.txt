@@ -1,0 +1,6 @@
+# Dependências opcionais para embeddings neurais locais (re-ranking semântico).
+# Instale com: pip install -r requirements-semantic.txt
+fastembed>=0.3
+
+# Alternativa (mais pesada, requer PyTorch):
+# sentence-transformers>=3.0

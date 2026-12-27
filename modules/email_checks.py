@@ -6,7 +6,7 @@ from typing import Optional
 
 
 def _default_resolve_mx(domain: str):
-    import dns.resolver  # type: ignore
+    import dns.resolver
 
     return dns.resolver.resolve(domain, "MX")
 

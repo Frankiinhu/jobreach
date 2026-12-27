@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import streamlit as st
 
+from config import BASE_DIR
 from dashboard.common import include_demo, mode_banner
 from modules import reporting
 from modules.resume_analyzer import market_gaps
@@ -105,7 +108,27 @@ def render(ctx) -> None:
     else:
         st.info("Sem lacunas registradas ainda.")
 
-    if st.button("Exportar CSVs para data/export"):
+    st.subheader("Exportação de dados")
+    export_dir = (
+        (Path(ctx.settings.db_path).parent if ctx.settings.db_path != ":memory:" else BASE_DIR / "data")
+        / "export"
+    )
+    if st.button(
+        f"Exportar CSVs para {export_dir.name}",
+        help="Salva opportunities.csv, contacts.csv e emails.csv em disco (UTF-8 com BOM para abrir bem no Excel).",
+    ):
         for t in ("opportunities", "contacts", "emails"):
-            n = ctx.db.export_csv(t, f"data/export/{t}.csv")
-            st.write(f"{t}: {n} linhas")
+            n = ctx.db.export_csv(t, str(export_dir / f"{t}.csv"))
+            st.write(f"{t}: {n} linhas ({export_dir / f'{t}.csv'})")
+
+    dl_cols = st.columns(3)
+    for col, table in zip(dl_cols, ("opportunities", "contacts", "emails")):
+        df_exp = ctx.db.dataframe(f"SELECT * FROM {table}")
+        csv_bytes = df_exp.to_csv(index=False).encode("utf-8-sig")
+        col.download_button(
+            label=f"Baixar {table}.csv",
+            data=csv_bytes,
+            file_name=f"{table}.csv",
+            mime="text/csv",
+            help=f"Baixa a tabela {table} diretamente pelo navegador (funciona em Docker e nuvem).",
+        )

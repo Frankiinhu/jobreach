@@ -214,7 +214,7 @@ def score_opportunity(opp: dict, profile: Profile) -> ScoreResult:
     score = round(score, 1)
 
     ok, reason = check_filters(profile, location, modality, seniority)
-    projects = [profile.project(pid)["name"] for pid in best_projects if profile.project(pid)]
+    projects = [p["name"] for pid in best_projects if (p := profile.project(pid)) is not None]
 
     parts = [f"Técnica {breakdown['tecnica']:.0f}/100"]
     if matched:

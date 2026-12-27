@@ -139,6 +139,40 @@ def cmd_fetch_jobs(ctx, a):
 
 def cmd_rescore(ctx, a):
     print(f"{rescore_all(ctx.db, ctx.profile)} vagas recalculadas")
+    if ctx.settings.semantic_backend != "none":
+        from modules.semantic_reranker import build_embedder, rerank_opportunities
+
+        try:
+            embedder = build_embedder(ctx.settings)
+            if embedder is not None:
+                stats = rerank_opportunities(ctx.db, ctx.profile, embedder, weight=ctx.settings.semantic_weight)
+                print(f"Re-ranking semântico ({stats['backend']}): {stats['atualizadas']} vaga(s) atualizada(s), média={stats['media_semantica']}")
+        except ImportError as exc:
+            print(f"[AVISO] Re-ranking semântico ignorado: {exc}")
+
+
+def cmd_rerank(ctx, a):
+    from modules.semantic_reranker import build_embedder, rerank_opportunities
+
+    backend = a.backend or (ctx.settings.semantic_backend if ctx.settings.semantic_backend != "none" else "auto")
+    weight = ctx.settings.semantic_weight if a.weight is None else a.weight
+    embedder = build_embedder(ctx.settings, backend_override=backend)
+    if embedder is None:
+        print("Re-ranking semântico desativado (--backend none).")
+        return
+    stats = rerank_opportunities(ctx.db, ctx.profile, embedder, weight=weight, include_demo=not a.no_demo)
+    print(
+        f"Re-ranking concluído | backend: {stats['backend']} | peso: {stats['peso']} | "
+        f"vagas: {stats['atualizadas']} | média semântica: {stats['media_semantica']}"
+    )
+    top = ctx.db.query(
+        "SELECT id, title, company, score, semantic_score, combined_score FROM opportunities "
+        "WHERE combined_score IS NOT NULL"
+        + (" AND is_demo = 0" if a.no_demo else "")
+        + " ORDER BY combined_score DESC LIMIT 5"
+    )
+    for r in top:
+        print(f"  #{r['id']} [{r['combined_score']:.1f}] (det {r['score']:.1f} | sem {r['semantic_score']:.1f}) {r['title']} — {r['company']}")
 
 
 def cmd_contacts_from_posting(ctx, a):
@@ -277,6 +311,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--url"); p.add_argument("--location"); p.add_argument("--description"); p.add_argument("--description-file")
     add("fetch-jobs", cmd_fetch_jobs, "busca nas fontes do watchlist.yaml")
     add("rescore", cmd_rescore, "recalcula pontuações")
+    p = add("rerank", cmd_rerank, "re-ranqueia vagas usando embeddings semânticos locais")
+    p.add_argument("--backend", choices=["auto", "tfidf", "fastembed", "sentence_transformers", "ollama", "none"])
+    p.add_argument("--weight", type=float)
+    p.add_argument("--no-demo", action="store_true")
     add("contacts-from-posting", cmd_contacts_from_posting, "extrai e-mails publicados na descrição da vaga").add_argument("--opp", type=int, required=True)
     p = add("add-contact", cmd_add_contact, "cadastra contato (e-mail exige fonte)")
     p.add_argument("--company", required=True); p.add_argument("--name"); p.add_argument("--role"); p.add_argument("--email")
@@ -306,6 +344,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     args = build_parser().parse_args(argv)
     ctx = build_context()
     try:

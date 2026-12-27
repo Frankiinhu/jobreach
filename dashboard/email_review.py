@@ -46,21 +46,21 @@ def render(ctx) -> None:
                 st.text(body)
         c1, c2, c3, c4 = st.columns(4)
         try:
-            if c1.button("Salvar edição"):
+            if c1.button("Salvar edição", help="Valida com guardrails, atualiza o rascunho e retorna o status para aprovação."):
                 ctx.outreach.update_email(eid, subject, body)
                 st.success("Salvo (volta para aprovação).")
                 st.rerun()
-            if c2.button("Aprovar") and em["status"] == "aguardando_aprovacao":
+            if c2.button("Aprovar", help="Registra aprovação explícita (valida guardrails e MX fora de simulação).") and em["status"] == "aguardando_aprovacao":
                 if (subject, body) != (em["subject"], em["body"]):
                     ctx.outreach.update_email(eid, subject, body)
                 ctx.outreach.approve(eid)
                 st.rerun()
-            if c3.button("Descartar"):
+            if c3.button("Descartar", help="Remove o rascunho e marca como descartado."):
                 ctx.outreach.discard(eid)
                 st.rerun()
             if em["status"] == "aprovado":
-                confirm = c4.checkbox("Confirmo o envio")
-                if c4.button("Enviar agora") and confirm:
+                confirm = c4.checkbox("Confirmo o envio", help="Confirmação dupla antes do envio real ou simulado.")
+                if c4.button("Enviar agora", help="Envia este e-mail aprovado respeitando os limites diário/semanal.") and confirm:
                     st.success(f"Resultado: {ctx.outreach.send(eid)}")
                     st.rerun()
         except OutreachError as exc:

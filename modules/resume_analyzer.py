@@ -1,16 +1,17 @@
 """Analisa o currículo em PDF, cruza com profile.yaml e monta a matriz de cargos."""
 from __future__ import annotations
 
+import io
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Optional, Union
+from typing import Optional, Union
 
 from modules.profile import Profile
 from modules.skill_extractor import display_name, extract_skills, normalize
 
 
-def extract_pdf_text(path: Union[str, Path, BinaryIO]) -> str:
+def extract_pdf_text(path: Union[str, Path, io.BytesIO]) -> str:
     import pdfplumber
 
     with pdfplumber.open(path) as pdf:

@@ -65,6 +65,12 @@ class Outreach:
             raise OutreachError(f"e-mail {email_id} não encontrado")
         return em
 
+    def _contact(self, contact_id: int) -> dict:
+        contact = self.db.get("contacts", contact_id)
+        if not contact:
+            raise OutreachError(f"contato {contact_id} não encontrado")
+        return contact
+
     def _check(self, em: dict, contact: dict) -> list[str]:
         opp = self.db.get("opportunities", em["opportunity_id"]) if em["opportunity_id"] else {}
         rep = validate_email(em["subject"], em["body"], self.profile, kind=em["kind"],
@@ -142,7 +148,7 @@ class Outreach:
             raise OutreachError("follow-up só é possível sobre um primeiro contato já enviado")
         if parent["reply_detected"]:
             raise OutreachError("já existe resposta: não enviar follow-up")
-        contact = self.db.get("contacts", parent["contact_id"])
+        contact = self._contact(parent["contact_id"])
         ok, why = sendable(contact)
         if not ok:
             raise ContactNotSendable(why)
@@ -185,7 +191,7 @@ class Outreach:
         em = self._email(email_id)
         if em["status"] not in ("aguardando_aprovacao", "aprovado"):
             raise OutreachError(f"não é possível editar e-mail com status {em['status']}")
-        contact = self.db.get("contacts", em["contact_id"])
+        contact = self._contact(em["contact_id"])
         candidate = {**em, "subject": subject, "body": body}
         warnings = self._check(candidate, contact)
         self.gmail.update_draft(em["gmail_draft_id"], contact["email"], subject, body, em["attachment_path"])
@@ -198,7 +204,7 @@ class Outreach:
         em = self._email(email_id)
         if em["status"] != "aguardando_aprovacao":
             raise OutreachError(f"só e-mails 'aguardando_aprovacao' podem ser aprovados (atual: {em['status']})")
-        contact = self.db.get("contacts", em["contact_id"])
+        contact = self._contact(em["contact_id"])
         ok, why = sendable(contact)
         if not ok:
             raise ContactNotSendable(why)
@@ -232,7 +238,7 @@ class Outreach:
             raise SendBlocked("modo 'drafts': envio desabilitado (use GMAIL_MODE=live para enviar)")
         if mode == "live" and self.profile_is_example:
             raise SendBlocked("perfil de exemplo não pode enviar e-mails em modo live")
-        contact = self.db.get("contacts", em["contact_id"])
+        contact = self._contact(em["contact_id"])
         if mode == "live" and contact.get("is_demo"):
             raise SendBlocked("contato de demonstração nunca é enviado em modo live")
         ok, why = sendable(contact)

@@ -77,6 +77,7 @@ class PreviewCheckTest(unittest.TestCase):
         self.assertFalse(rep_bad.ok)
         self.assertTrue(len(rep_bad.errors) >= 2)
         em = db.get("emails", eid)
+        assert em is not None
         rep_ok = out.preview_check(eid, em["subject"], em["body"])
         self.assertTrue(rep_ok.ok, rep_ok.errors)
 

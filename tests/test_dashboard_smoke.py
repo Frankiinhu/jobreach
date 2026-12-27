@@ -58,6 +58,8 @@ class Container(FakeSt):
 
 class DashboardSmoke(unittest.TestCase):
     def test_all_pages_render(self):
+        import pandas  # noqa: F401  # evita evicção de extensões C (numpy) ao sair do patch.dict(sys.modules)
+
         fake = FakeSt()
         with mock.patch.dict(sys.modules, {"streamlit": fake}):
             names = ["dashboard.common", "dashboard.overview", "dashboard.opportunities", "dashboard.contacts",

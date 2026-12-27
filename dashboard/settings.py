@@ -11,7 +11,7 @@ import streamlit as st
 import yaml
 
 from bootstrap import EXAMPLE_WATCHLIST_PATH, build_fetcher
-from dashboard.common import mode_banner
+from dashboard.common import mode_banner, status_text
 from integrations.job_sources import load_watchlist
 from modules import health, jobs_runner
 from modules.job_search import rescore_all
@@ -25,7 +25,6 @@ from modules.profile_builder import (
 from modules.resume_analyzer import extract_pdf_text
 
 SKILL_LEVELS = list(LEVEL_LABEL.keys())
-_ICON = {"ok": "✅", "warn": "⚠️", "error": "❌"}
 
 
 def _is_demo_mode(ctx) -> bool:
@@ -247,20 +246,37 @@ def _render_actions(ctx) -> None:
             except Exception as exc:
                 st.error(f"Erro ao verificar vagas ({type(exc).__name__}): {exc}")
 
-    if st.button("Executar rotina diária"):
+    if st.button("Executar rotina diária", help="Busca vagas, extrai contatos publicados, verifica URLs/respostas e atualiza o CRM. Nunca envia e-mails."):
         if _is_demo_mode(ctx):
             st.info("Modo demonstração: rotina diária sem chamadas externas.")
         else:
             lines = jobs_runner.run_daily(ctx)
             st.code("\n".join(lines), language=None)
 
+    if st.button("Re-ranquear vagas (semântico local)", help="Combina o score determinístico com similaridade semântica local (TF-IDF offline ou embeddings opcionais)."):
+        from modules.semantic_reranker import build_embedder, rerank_opportunities
+
+        try:
+            backend = None if ctx.settings.semantic_backend != "none" else "auto"
+            embedder = build_embedder(ctx.settings, backend_override=backend)
+            if embedder is not None:
+                stats = rerank_opportunities(ctx.db, ctx.profile, embedder, weight=ctx.settings.semantic_weight)
+                st.success(
+                    f"Re-ranking concluído com backend `{stats['backend']}` "
+                    f"(peso {stats['peso']}): {stats['atualizadas']} vaga(s), média semântica {stats['media_semantica']}."
+                )
+        except ImportError as exc:
+            st.error(str(exc))
+        except Exception as exc:
+            st.error(f"Erro no re-ranking semântico ({type(exc).__name__}): {exc}")
+
 
 def _render_health(ctx) -> None:
     st.subheader("Diagnóstico de saúde")
     checks = st.session_state.get("health_checks_result") or health.run_checks(ctx)
-    if st.button("Testar conexão com IA"):
+    if st.button("Testar conexão com IA", help="Faz uma chamada JSON mínima ao provedor de IA configurado no .env."):
         checks = health.run_checks(ctx, call_ai=True)
         st.session_state["health_checks_result"] = checks
     for c in checks:
-        icon = _ICON.get(c.level, "•")
-        st.write(f"{icon} **{c.name}:** {c.detail}")
+        label = status_text(c.level)
+        st.write(f"{label} **{c.name}:** {c.detail}")

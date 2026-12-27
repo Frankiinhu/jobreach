@@ -49,8 +49,8 @@ class PoliteFetcher:
             rp = RobotFileParser()
             rp.parse((txt or "").splitlines())
             self._robots[origin] = rp
-        rp = self._robots[origin]
-        return bool(rp and rp.can_fetch(self.user_agent, url))
+        cached_rp = self._robots[origin]
+        return bool(cached_rp and cached_rp.can_fetch(self.user_agent, url))
 
     def get_optional(self, url: str) -> Optional[str]:
         if not self.allowed(url):

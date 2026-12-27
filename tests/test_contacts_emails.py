@@ -58,17 +58,25 @@ class ContactProvenance(unittest.TestCase):
         ids = contacts_from_job_posting(db, rep.new_ids[0])
         self.assertEqual(len(ids), 1)
         c = db.get("contacts", ids[0])
+        assert c is not None
         self.assertEqual((c["email"], c["source_type"], c["email_status"]), ("talentos@acme.com.br", "job_posting", "verificado_publicado"))
         self.assertIn("talentos@acme.com.br", c["evidence_snippet"])
-        self.assertEqual(db.get("opportunities", rep.new_ids[0])["crm_status"], "Contato identificado")
+        opp_row = db.get("opportunities", rep.new_ids[0])
+        assert opp_row is not None
+        self.assertEqual(opp_row["crm_status"], "Contato identificado")
         cid = add_contact_without_email(db, "Acme", "https://acme.com/carreiras")
-        self.assertFalse(sendable(db.get("contacts", cid))[0])
+        no_email_contact = db.get("contacts", cid)
+        assert no_email_contact is not None
+        self.assertFalse(sendable(no_email_contact)[0])
 
     def test_dnc_and_forget_keep_suppression(self):
         db = Database()
         cid, _ = add_contact(db, "Acme", email="a@b.com", source_type="manual_user_attested", source_url="https://b.com", attested=True)
+        assert cid is not None
         mark_do_not_contact(db, cid, "pediu")
-        self.assertFalse(sendable(db.get("contacts", cid))[0])
+        dnc_contact = db.get("contacts", cid)
+        assert dnc_contact is not None
+        self.assertFalse(sendable(dnc_contact)[0])
         forget_contact(db, cid)
         self.assertIsNone(db.get("contacts", cid))
         self.assertEqual(db.scalar("SELECT COUNT(*) FROM suppression WHERE email='a@b.com'"), 1)
@@ -85,7 +93,7 @@ class PoliteFetching(unittest.TestCase):
 
     def fetcher(self, pages=None):
         pages = self.PAGES if pages is None else pages
-        sleeps = []
+        sleeps: list[float] = []
         f = PoliteFetcher("bot", lambda u: pages.get(u), delay=1.0, sleep=sleeps.append)
         return f, sleeps
 
@@ -106,7 +114,12 @@ class PoliteFetching(unittest.TestCase):
         db = Database()
         f, _ = self.fetcher()
         ids = contacts_from_official_page(db, f, "Acme", "https://acme.com/carreiras")
-        self.assertEqual({db.get("contacts", i)["email"] for i in ids}, {"rh@acme.com", "recrutamento@acme.com"})
+        emails = set()
+        for i in ids:
+            row = db.get("contacts", i)
+            assert row is not None
+            emails.add(row["email"])
+        self.assertEqual(emails, {"rh@acme.com", "recrutamento@acme.com"})
         self.assertEqual(discover_careers_links(f, "https://acme.com/carreiras"), ["https://acme.com/trabalhe-conosco"])
 
 

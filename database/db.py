@@ -14,6 +14,10 @@ MIGRATIONS: dict[int, list[tuple[str, str, str]]] = {
         ("opportunities", "posting_checked_at", "TEXT"),
         ("emails", "reply_kind", "TEXT"),
     ],
+    3: [
+        ("opportunities", "semantic_score", "REAL"),
+        ("opportunities", "combined_score", "REAL"),
+    ],
 }
 
 
@@ -82,6 +86,8 @@ class Database:
         cols = ", ".join(data)
         marks = ", ".join("?" for _ in data)
         cur = self.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", list(data.values()))
+        if cur.lastrowid is None:
+            raise RuntimeError(f"falha ao obter lastrowid ao inserir em {table}")
         return int(cur.lastrowid)
 
     def update(self, table: str, row_id: int, data: dict) -> None:
@@ -114,6 +120,7 @@ class Database:
 
     def export_csv(self, table: str, path: str) -> int:
         self._check_table(table)
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
         df = self.dataframe(f"SELECT * FROM {table}")
         df.to_csv(path, index=False, encoding="utf-8-sig")  # utf-8-sig abre bem no Excel
         return len(df)

@@ -5,7 +5,7 @@ import streamlit as st
 from dashboard.common import include_demo, jload, mode_banner
 from database.models import CRM_STATUSES
 from modules.job_matcher import CRITERIA_LABELS
-from modules.job_search import import_pasted, ingest, read_csv_text
+from modules.job_search import decode_csv_bytes, import_pasted, ingest, read_csv_text
 from modules.outreach import OutreachError
 from modules.recruiter_finder import contacts_from_job_posting, sendable, set_crm
 from modules.skill_extractor import AREA_LABELS, display_name
@@ -17,7 +17,7 @@ def render(ctx) -> None:
     _importer(ctx)
 
     df = ctx.db.dataframe(
-        "SELECT id, score, score_label, title, company, location, modality, seniority, area, salary_text, crm_status, "
+        "SELECT id, score, semantic_score, combined_score, score_label, title, company, location, modality, seniority, area, salary_text, crm_status, "
         "passes_filters, filter_reason, found_at, posting_status, url, is_demo FROM opportunities"
         + ("" if include_demo() else " WHERE is_demo = 0"))
     if df.empty:
@@ -25,14 +25,14 @@ def render(ctx) -> None:
         return
 
     c1, c2, c3, c4 = st.columns(4)
-    areas = c1.multiselect("Área", sorted(df["area"].dropna().unique()), format_func=lambda a: f"{a} — {AREA_LABELS.get(a, a)}")
-    companies = c2.multiselect("Empresa", sorted(df["company"].unique()))
-    seniors = c3.multiselect("Senioridade", sorted(df["seniority"].dropna().unique()))
-    modalities = c4.multiselect("Modalidade", sorted(df["modality"].dropna().unique()))
+    areas = c1.multiselect("Área", sorted(df["area"].dropna().unique()), format_func=lambda a: f"{a} — {AREA_LABELS.get(a, a)}", help="Filtra por área-alvo classificada automaticamente.")
+    companies = c2.multiselect("Empresa", sorted(df["company"].unique()), help="Filtra por uma ou mais empresas.")
+    seniors = c3.multiselect("Senioridade", sorted(df["seniority"].dropna().unique()), help="Filtra por nível detectado (estágio, trainee, júnior, pleno, sênior).")
+    modalities = c4.multiselect("Modalidade", sorted(df["modality"].dropna().unique()), help="Filtra por remota, híbrida ou presencial.")
     c5, c6, c7 = st.columns(3)
-    loc = c5.text_input("Localização contém")
-    min_score = c6.slider("Compatibilidade mínima", 0, 100, 0)
-    only_ok = c7.checkbox("Ocultar vagas fora dos meus filtros (senioridade/local)", value=True)
+    loc = c5.text_input("Localização contém", help="Busca textual sem diferenciar maiúsculas/minúsculas na localização.")
+    min_score = c6.slider("Compatibilidade mínima", 0, 100, 0, help="Mostra apenas vagas com score igual ou superior a este valor.")
+    only_ok = c7.checkbox("Ocultar vagas fora dos meus filtros (senioridade/local)", value=True, help="Oculta vagas bloqueadas pelas preferências do profile.yaml.")
 
     view = df
     if areas: view = view[view["area"].isin(areas)]
@@ -42,13 +42,30 @@ def render(ctx) -> None:
     if loc: view = view[view["location"].fillna("").str.contains(loc, case=False)]
     view = view[view["score"] >= min_score]
     if only_ok: view = view[view["passes_filters"] == 1]
-    view = view.sort_values("score", ascending=False)
+    has_semantic = "combined_score" in view.columns and view["combined_score"].notna().any()
+    if has_semantic:
+        sort_choice = st.selectbox(
+            "Ordenar por",
+            ["Score híbrido (determinístico + semântico)", "Score determinístico"],
+            help="Quando o re-ranking semântico já foi executado, você pode alternar entre o score híbrido e o determinístico.",
+        )
+        if sort_choice.startswith("Score híbrido"):
+            view = view.assign(_sort_key=view["combined_score"].fillna(view["score"])).sort_values("_sort_key", ascending=False).drop(columns=["_sort_key"])
+        else:
+            view = view.sort_values("score", ascending=False)
+    else:
+        view = view.sort_values("score", ascending=False)
 
     st.caption(f"{len(view)} de {len(df)} vagas")
     ev = st.dataframe(
         view.drop(columns=["passes_filters", "is_demo"]), hide_index=True,
         on_select="rerun", selection_mode="single-row", key="opp_table",
-        column_config={"url": st.column_config.LinkColumn("Link oficial"), "score": st.column_config.NumberColumn("Score", format="%.1f")},
+        column_config={
+            "url": st.column_config.LinkColumn("Link oficial"),
+            "score": st.column_config.NumberColumn("Score", format="%.1f"),
+            "semantic_score": st.column_config.NumberColumn("Semântico", format="%.1f"),
+            "combined_score": st.column_config.NumberColumn("Híbrido", format="%.1f"),
+        },
     )
 
     st.subheader("Detalhes e ações")
@@ -57,11 +74,17 @@ def render(ctx) -> None:
         return
     sel_rows = list(getattr(getattr(ev, "selection", None), "rows", None) or [])
     sel_idx = sel_rows[0] if sel_rows and 0 <= sel_rows[0] < len(ids) else 0
-    labels = {int(r.id): f"[{r.score:.0f}] {r.title} — {r.company}" for r in view.itertuples()}
+    labels = {int(r.id): f"[{r.score:.0f} - {r.score_label}] {r.title} — {r.company}" for r in view.itertuples()}
     oid = int(st.selectbox("Vaga", ids, index=sel_idx, format_func=lambda i: labels[int(i)]))
     opp = ctx.db.get("opportunities", oid)
     st.markdown(f"**{opp['title']}** · {opp['company']} · {opp['location'] or '—'} · {opp['modality']} · {opp['seniority']}")
     st.write(f"**{opp['score']}/100 — {opp['score_label']}**")
+    if opp.get("semantic_score") is not None:
+        st.caption(
+            f"Score determinístico: {opp['score']}/100 · "
+            f"Similaridade semântica: {opp['semantic_score']}/100 · "
+            f"Score híbrido: {opp.get('combined_score')}/100"
+        )
     if opp["filter_reason"]:
         st.warning(f"Fora dos filtros: {opp['filter_reason']}")
     st.write(opp["justification"])
@@ -238,8 +261,8 @@ def _importer(ctx) -> None:
                 except Exception as exc:
                     st.error(f"Falha ao importar URL ({type(exc).__name__}): {exc}")
         up = st.file_uploader("CSV com colunas: cargo, empresa, local, link, descrição", type=["csv"])
-        if up is not None and st.button("Importar CSV"):
-            rep = ingest(ctx.db, ctx.profile, read_csv_text(up.getvalue().decode("utf-8-sig")), source="csv")
+        if up is not None and st.button("Importar CSV", help="Aceita arquivos UTF-8, UTF-8 BOM ou Windows-1252 (Excel)."):
+            rep = ingest(ctx.db, ctx.profile, read_csv_text(decode_csv_bytes(up.getvalue())), source="csv")
             st.success(f"{rep.new} nova(s), {rep.duplicates} duplicada(s).")
         with st.form("paste_job"):
             title = st.text_input("Cargo"); company = st.text_input("Empresa")

@@ -124,8 +124,18 @@ def read_csv_text(text: str) -> list[dict]:
     return out
 
 
+def decode_csv_bytes(raw: bytes) -> str:
+    """Decodifica CSVs em UTF-8 (com ou sem BOM) ou fallback cp1252/latin-1 (Excel Windows)."""
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 def read_csv_jobs(path: str | Path) -> list[dict]:
-    return read_csv_text(Path(path).read_text(encoding="utf-8-sig"))
+    return read_csv_text(decode_csv_bytes(Path(path).read_bytes()))
 
 
 def import_pasted(db: Database, profile: Profile, title: str, company: str, description: str,

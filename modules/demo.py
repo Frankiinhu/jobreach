@@ -38,7 +38,7 @@ def seed_demo(ctx) -> dict:
     ids = {j["url"]: None for j in DEMO_JOBS}
     for row in ctx.db.query("SELECT id, url FROM opportunities WHERE is_demo = 1"):
         ids[row["url"]] = row["id"]
-    prepared = []
+    prepared: list[int] = []
     for company, name, email, idx in DEMO_CONTACTS:
         opp_id = ids[DEMO_JOBS[idx]["url"]]
         cid, _ = add_contact(ctx.db, company, name=name, role="Contato fictício", email=email,

@@ -63,7 +63,9 @@ class GuardrailsAndEmailTest(unittest.TestCase):
         types = [part.get_content_type() for part in msg.walk()]
         self.assertIn("text/plain", types)
         self.assertIn("text/html", types)
-        html_part = next(part.get_payload(decode=True).decode() for part in msg.walk() if part.get_content_type() == "text/html")
+        html_part_raw = next(part.get_payload(decode=True) for part in msg.walk() if part.get_content_type() == "text/html")
+        assert isinstance(html_part_raw, bytes)
+        html_part = html_part_raw.decode("utf-8")
         self.assertIn('<a href="https://example.com">', html_part)
         self.assertIn("<br>", html_part)
 

@@ -63,6 +63,10 @@ class Settings:
     user_agent: str = "job-outreach-automation/1.0 (uso pessoal; respeita robots.txt)"
     resume_attachments: dict[str, Path] = field(default_factory=dict)
     demo_mode: bool = False
+    semantic_backend: str = "none"
+    semantic_model: Optional[str] = None
+    semantic_base_url: str = "http://localhost:11434"
+    semantic_weight: float = 0.20
 
     @property
     def is_simulation(self) -> bool:
@@ -103,6 +107,13 @@ def load_settings(env: Optional[Mapping[str, str]] = None, use_dotenv: bool = Tr
         ai_provider = "anthropic" if anthropic_key else "none"
     raw_db_path = (env.get("DB_PATH") or "").strip()
     db_path = ":memory:" if raw_db_path == ":memory:" else str(_path(raw_db_path or None, BASE_DIR / "data" / "outreach.db"))
+    sem_backend_raw = (env.get("SEMANTIC_BACKEND") or "none").strip().lower()
+    sem_backend = sem_backend_raw if sem_backend_raw in ("none", "auto", "fastembed", "sentence_transformers", "ollama", "tfidf") else "none"
+    try:
+        sem_weight = float(env.get("SEMANTIC_WEIGHT") or 0.20)
+    except (TypeError, ValueError):
+        sem_weight = 0.20
+    sem_weight = max(0.0, min(0.40, sem_weight))
     return Settings(
         db_path=db_path,
         profile_path=_path(env.get("PROFILE_PATH"), BASE_DIR / "profile.yaml"),
@@ -128,4 +139,8 @@ def load_settings(env: Optional[Mapping[str, str]] = None, use_dotenv: bool = Tr
         http_delay_seconds=float(env.get("HTTP_DELAY_SECONDS") or 1.0),
         user_agent=env.get("HTTP_USER_AGENT") or "job-outreach-automation/1.0 (uso pessoal; respeita robots.txt)",
         demo_mode=demo_mode,
+        semantic_backend=sem_backend,
+        semantic_model=(env.get("SEMANTIC_MODEL") or "").strip() or None,
+        semantic_base_url=(env.get("SEMANTIC_BASE_URL") or "http://localhost:11434").strip(),
+        semantic_weight=sem_weight,
     )

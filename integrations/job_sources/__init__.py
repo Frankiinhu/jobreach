@@ -1,7 +1,7 @@
 """Fábrica de conectores a partir do watchlist.yaml."""
 from __future__ import annotations
 
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import yaml
 
@@ -23,10 +23,10 @@ def load_watchlist(path) -> dict:
         return {}
 
 
-def build_sources(settings, watchlist: dict, http: Optional[HttpClient] = None,
-                  title_filter: Optional[Callable[[str], bool]] = None) -> list:
+def build_sources(settings, watchlist: dict, http: Any = None,
+                  title_filter: Optional[Callable[[str], bool]] = None) -> list[Any]:
     http = http or HttpClient(settings.user_agent, settings.http_delay_seconds)
-    sources = []
+    sources: list[Any] = []
     if watchlist.get("greenhouse"):
         sources.append(GreenhouseSource(watchlist["greenhouse"], http, title_filter))
     if watchlist.get("lever"):

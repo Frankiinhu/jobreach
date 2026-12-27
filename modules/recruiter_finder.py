@@ -54,7 +54,8 @@ def validate_contact(email: Optional[str], source_type: str, source_url: str, so
     if not email:
         return Validation(True, "indisponivel", warnings=["sem e-mail: use o link/formulário oficial"])
     email = email.strip().lower()
-    errors, warnings = [], []
+    errors: list[str] = []
+    warnings: list[str] = []
     if not _EMAIL_RE.fullmatch(email):
         errors.append("formato de e-mail inválido")
     if source_type not in SOURCE_TYPES or source_type == "official_form":
@@ -94,9 +95,11 @@ def add_contact(db: Database, company: str, *, name: str = "", role: str = "", e
         db.event("contact", None, "rejeitado", f"{email} :: {'; '.join(v.errors)}")
         return None, v
     email_n = email.strip().lower() if email else None
-    if email_n and db.one("SELECT id FROM contacts WHERE email = ?", [email_n]):
-        v.warnings.append("e-mail já cadastrado (não duplicado)")
-        return db.one("SELECT id FROM contacts WHERE email = ?", [email_n])["id"], v
+    if email_n:
+        existing = db.one("SELECT id FROM contacts WHERE email = ?", [email_n])
+        if existing:
+            v.warnings.append("e-mail já cadastrado (não duplicado)")
+            return existing["id"], v
     if email_n and db.one("SELECT 1 FROM suppression WHERE email = ?", [email_n]):
         v.ok = False
         v.errors.append("endereço está na lista de não contato")

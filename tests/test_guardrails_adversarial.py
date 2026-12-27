@@ -1,17 +1,21 @@
 """Testes parametrizados de resistência adversarial dos guardrails."""
 import unittest
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from modules.guardrails import validate_email
-from modules.profile import load_profile
+from modules.profile import Profile, load_profile
 from tests.helpers import TEST_PROFILE
 
 FIXTURE = Path(__file__).parent / "fixtures" / "adversarial_emails.yaml"
 
 
 class AdversarialGuardrailsTest(unittest.TestCase):
+    profile: Profile
+    cases: list[dict[str, Any]]
+
     @classmethod
     def setUpClass(cls):
         cls.profile = load_profile(TEST_PROFILE)

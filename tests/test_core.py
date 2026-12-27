@@ -3,7 +3,7 @@ import unittest
 from database.db import Database
 from modules.job_matcher import label_for, score_opportunity
 from modules.job_search import canonical_url, ingest, is_relevant_title
-from modules.profile import load_profile
+from modules.profile import Profile, load_profile
 from modules.skill_extractor import classify_area, detect_language, detect_modality, detect_seniority, extract_skills
 from tests.helpers import TEST_PROFILE, make_settings
 
@@ -37,6 +37,8 @@ class SkillExtraction(unittest.TestCase):
 
 
 class Matching(unittest.TestCase):
+    p: Profile
+
     @classmethod
     def setUpClass(cls):
         cls.p = load_profile(TEST_PROFILE)

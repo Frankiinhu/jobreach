@@ -98,7 +98,30 @@ def run_checks(ctx, call_ai: bool = False) -> list[Check]:
             except Exception as exc:
                 checks.append(Check("Provedor de IA", "error", f"falha ao chamar IA ({type(exc).__name__}): {exc}"))
 
-    # 6. Fontes de vagas
+    # 6. Re-ranking semântico
+    sem_backend = getattr(settings, "semantic_backend", "none")
+    sem_weight = getattr(settings, "semantic_weight", 0.20)
+    if sem_backend == "none":
+        checks.append(Check("Re-ranking semântico", "ok", "desativado (SEMANTIC_BACKEND=none)"))
+    else:
+        try:
+            from modules.semantic_reranker import build_embedder
+
+            emb = build_embedder(settings)
+            if emb is not None:
+                checks.append(Check("Re-ranking semântico", "ok", f"ativo: {emb.name} (peso {sem_weight})"))
+        except ImportError:
+            checks.append(
+                Check(
+                    "Re-ranking semântico",
+                    "warn",
+                    f"backend '{sem_backend}' sem dependência instalada — rode `pip install -r requirements-semantic.txt`",
+                )
+            )
+        except Exception as exc:
+            checks.append(Check("Re-ranking semântico", "error", f"configuração inválida ({type(exc).__name__}): {exc}"))
+
+    # 7. Fontes de vagas
     sources = build_sources(settings, load_watchlist(settings.watchlist_path))
     if not sources:
         checks.append(Check("Fontes de vagas", "warn", "nenhuma fonte ativa no watchlist.yaml"))
@@ -123,7 +146,7 @@ def summary_badge(checks: list[Check]) -> str:
     errors = sum(1 for c in checks if c.level == "error")
     warns = sum(1 for c in checks if c.level == "warn")
     if errors:
-        return f"❌ {errors} erro(s)" + (f", {warns} aviso(s)" if warns else "")
+        return f"❌ [ERRO] {errors} erro(s)" + (f", {warns} aviso(s)" if warns else "")
     if warns:
-        return f"⚠️ {warns} aviso(s)"
-    return "✅ Saúde: OK"
+        return f"⚠️ [AVISO] {warns} aviso(s)"
+    return "✅ [OK] Saúde: OK"

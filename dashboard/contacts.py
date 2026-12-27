@@ -26,11 +26,14 @@ def render(ctx) -> None:
     for w in jload(c["warnings"]):
         st.warning(w)
     a, b = st.columns(2)
-    reason = a.text_input("Motivo (opcional)")
-    if a.button("Marcar como NÃO contatar"):
+    reason = a.text_input("Motivo (opcional)", help="Registre o motivo do bloqueio de contato (ex.: pedido de descadastramento).")
+    if a.button("Marcar como NÃO contatar", help="Adiciona o e-mail à lista permanente de supressão e bloqueia futuros envios."):
         mark_do_not_contact(ctx.db, cid, reason)
         st.rerun()
-    confirm = b.checkbox("Confirmo excluir este contato e seus e-mails (LGPD)")
-    if b.button("Excluir contato") and confirm:
+    confirm = b.checkbox(
+        "Confirmo excluir este contato e seus e-mails (LGPD)",
+        help="Exclui dados pessoais do contato, mantendo apenas o endereço na lista de supressão se marcado como não contatar.",
+    )
+    if b.button("Excluir contato", help="Requer marcar a caixa de confirmação acima.") and confirm:
         forget_contact(ctx.db, cid)
         st.rerun()

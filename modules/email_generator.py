@@ -202,7 +202,7 @@ def build_facts(profile: Profile) -> dict:
     return {
         "nome": profile.full_name,
         "formacao": f"{profile.education.get('degree')} - {profile.education.get('institution')} ({profile.education.get('status', 'cursando')})",
-        "competencias": {display_name(n): LEVEL_LABEL.get(profile.level_of(n), "") for n in sorted(profile.claimable_skills())},
+        "competencias": {display_name(n): LEVEL_LABEL.get(profile.level_of(n) or "", "") for n in sorted(profile.claimable_skills())},
         "projetos": [{"nome": p["name"], "descricao": " ".join(p["description"].split())} for p in profile.projects],
         "idiomas": profile.data.get("languages", []),
     }
