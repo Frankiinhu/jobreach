@@ -1,4 +1,4 @@
-# Casos adversariais e de controle para validação dos guardrails (contra tests/fixtures/profile.yaml)
+# Casos adversariais e de controle para validação dos guardrails (contra profile.example.yaml)
 - name: skill_kubernetes
   subject: "Candidatura"
   body: "Tenho experiência prática com Kubernetes em produção."

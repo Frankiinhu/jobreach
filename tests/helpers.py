@@ -8,7 +8,7 @@ from modules.outreach import Outreach
 from modules.profile import load_profile
 from modules.recruiter_finder import add_contact
 
-TEST_PROFILE = Path(__file__).parent / "fixtures" / "profile.yaml"
+TEST_PROFILE = Path(__file__).parent.parent / "profile.example.yaml"
 
 
 def make_settings(**env):
