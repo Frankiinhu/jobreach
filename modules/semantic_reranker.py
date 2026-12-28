@@ -10,6 +10,7 @@ from database.db import Database
 from modules.job_matcher import SENIORITY_CAP
 from modules.profile import Profile
 from modules.skill_extractor import normalize
+from modules.utils import clamp_float, demo_clause
 
 SEMANTIC_BACKENDS = ("none", "auto", "fastembed", "sentence_transformers", "ollama", "tfidf")
 
@@ -72,7 +73,7 @@ def job_to_text(opp: dict[str, Any]) -> str:
 def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
     if not a or not b or len(a) != len(b):
         return 0.0
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(y * y for y in b))
     if na == 0.0 or nb == 0.0:
@@ -86,7 +87,7 @@ def similarity_to_score(sim: float) -> float:
 
 
 def combine_scores(det_score: float, sem_score: float, weight: float, seniority: str = "") -> float:
-    w = max(0.0, min(0.40, float(weight)))
+    w = clamp_float(weight, 0.20, 0.0, 0.40)
     combined = round((1.0 - w) * float(det_score) + w * float(sem_score), 1)
     if seniority in ("pleno", "sênior") and float(det_score) <= SENIORITY_CAP:
         return min(combined, float(SENIORITY_CAP))
@@ -96,7 +97,7 @@ def combine_scores(det_score: float, sem_score: float, weight: float, seniority:
 def _tokenize_ngrams(text: str) -> list[str]:
     norm = normalize(text)
     toks = [t for t in _TOKEN_RE.findall(norm) if t not in _STOPWORDS]
-    bigrams = [f"{a}_{b}" for a, b in zip(toks, toks[1:])]
+    bigrams = [f"{a}_{b}" for a, b in zip(toks, toks[1:], strict=False)]
     return toks + bigrams
 
 
@@ -239,13 +240,13 @@ def rerank_list(
 ) -> list[dict[str, Any]]:
     if not opps:
         return []
-    w = max(0.0, min(0.40, float(weight)))
+    w = clamp_float(weight, 0.20, 0.0, 0.40)
     p_text = profile_to_text(profile)
     j_texts = [job_to_text(o) for o in opps]
     vectors = embedder.embed([p_text, *j_texts])
     p_vec = vectors[0]
     results: list[dict[str, Any]] = []
-    for opp, j_vec in zip(opps, vectors[1:]):
+    for opp, j_vec in zip(opps, vectors[1:], strict=True):
         sem = similarity_to_score(cosine_similarity(p_vec, j_vec))
         det = float(opp.get("score") or 0.0)
         comb = combine_scores(det, sem, w, str(opp.get("seniority") or ""))
@@ -261,8 +262,8 @@ def rerank_opportunities(
     weight: float = 0.20,
     include_demo: bool = True,
 ) -> dict[str, Any]:
-    w = max(0.0, min(0.40, float(weight)))
-    clause = "" if include_demo else " WHERE is_demo = 0"
+    w = clamp_float(weight, 0.20, 0.0, 0.40)
+    clause = demo_clause(include_demo, where=True)
     rows = db.query(f"SELECT id, title, description, score, seniority FROM opportunities{clause}")
     if not rows:
         return {"atualizadas": 0, "backend": embedder.name, "peso": w, "media_semantica": 0.0}

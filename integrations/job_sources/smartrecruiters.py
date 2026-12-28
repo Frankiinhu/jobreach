@@ -1,20 +1,15 @@
 """SmartRecruiters Posting API (pública): api.smartrecruiters.com/v1/companies/{token}/postings."""
 from __future__ import annotations
 
-from typing import Callable, Iterator, Optional
+from typing import Iterator
 
-from integrations.job_sources.base import html_to_text
+from integrations.job_sources.base import BoardJobSource, html_to_text
 
 BASE = "https://api.smartrecruiters.com/v1/companies"
 
 
-class SmartRecruitersSource:
+class SmartRecruitersSource(BoardJobSource):
     name = "smartrecruiters"
-
-    def __init__(self, boards: list[dict], http, title_filter: Optional[Callable[[str], bool]] = None):
-        self.boards = boards  # [{"name": "Empresa", "token": "slug-company"}]
-        self.http = http
-        self.title_filter = title_filter or (lambda t: True)
 
     def fetch(self) -> Iterator[dict]:
         for b in self.boards:

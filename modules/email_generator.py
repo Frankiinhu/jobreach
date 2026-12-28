@@ -5,14 +5,15 @@ Parte determinística + refinamento OPCIONAL por IA, aceito só se passar nos gu
 """
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+from database.models import EMAIL_KINDS
 from modules.guardrails import count_words, validate_email
 from modules.profile import LEVEL_LABEL, Profile
 from modules.skill_extractor import display_name
+from modules.utils import parse_json_field
 
 MONTHS = {
     "pt": ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
@@ -82,9 +83,11 @@ def _graduation(profile: Profile, lang: str) -> str:
 def _signature(profile: Profile, lang: str) -> str:
     idt = profile.identity
     lines = ["Atenciosamente," if lang == "pt" else "Best regards,", idt.get("full_name", "")]
-    for key in ("linkedin_url", "github_url", "portfolio_url", "email"):
-        if str(idt.get(key, "")).strip():
-            lines.append(idt[key].strip())
+    lines.extend(
+        idt[key].strip()
+        for key in ("linkedin_url", "github_url", "portfolio_url", "email")
+        if str(idt.get(key, "")).strip()
+    )
     if profile.email_settings.get("include_phone") and idt.get("phone"):
         lines.append(idt["phone"])
     return "\n".join(lines)
@@ -155,8 +158,7 @@ def resolve_evidence(profile: Profile, area: str, lang: str, opp: Optional[dict]
     if isinstance(area_block, dict) and str(area_block.get(lang) or "").strip():
         return str(area_block[lang]).strip()
     if opp:
-        raw_hp = opp.get("highlight_projects_json")
-        hp = json.loads(raw_hp) if isinstance(raw_hp, str) and raw_hp else (raw_hp or [])
+        hp = parse_json_field(opp.get("highlight_projects_json"))
         for pid in hp:
             proj = profile.project(pid)
             if proj and isinstance(proj.get("pitch"), dict) and str(proj["pitch"].get(lang) or "").strip():
@@ -221,7 +223,9 @@ def generate_email(profile: Profile, contact: dict, opportunity: Optional[dict] 
         area = "X"
     role = opp.get("title") or ""
     company = opp.get("company") or contact.get("company") or ""
-    matched = json.loads(opp["matched_json"]) if isinstance(opp.get("matched_json"), str) else (opp.get("matched_json") or [])
+    if kind not in EMAIL_KINDS:
+        raise ValueError(f"tipo de e-mail desconhecido: {kind}")
+    matched = parse_json_field(opp.get("matched_json"))
     seed = int(opp.get("id") or contact.get("id") or 0)
     name = profile.full_name
     first = _first_name(contact.get("name"))

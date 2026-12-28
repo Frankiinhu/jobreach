@@ -114,8 +114,11 @@ _COLS = {
 
 
 def read_csv_text(text: str) -> list[dict]:
+    cleaned = text.lstrip("\ufeff")
+    first_line = next((ln for ln in cleaned.splitlines() if ln.strip()), "")
+    delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
     out = []
-    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+    for row in csv.DictReader(io.StringIO(cleaned), delimiter=delimiter):
         low = {normalize(k).strip(): (v or "").strip() for k, v in row.items() if k}
         rec = {}
         for field_, aliases in _COLS.items():

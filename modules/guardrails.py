@@ -5,10 +5,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Iterable
 
+from database.models import FIRST_CONTACT_KINDS
 from modules.profile import Profile
 from modules.skill_extractor import display_name, extract_skills
 
-FIRST_CONTACT = ("vaga", "espontanea", "encaminhamento")
 _CLOSING = re.compile(r"\n(?:Atenciosamente|Best regards|Kind regards|Sincerely)[,.]", re.I)
 _PLACEHOLDER = re.compile(r"\[[^\]\n]*\]|\{[^}\n]*\}|PREENCHER|TODO|lorem ipsum", re.I)
 _ATTACH = re.compile(r"\banexo\b|em anexo|\battached\b|\battachment\b|\benclosed\b", re.I)
@@ -94,7 +94,7 @@ def validate_email(subject: str, body: str, profile: Profile, *, kind: str = "va
         return rep
 
     n = count_words(body)
-    if kind in FIRST_CONTACT and kind != "encaminhamento":
+    if kind in FIRST_CONTACT_KINDS and kind != "encaminhamento":
         if n < 60 or n > 170:
             rep.errors.append(f"tamanho fora do aceitável ({n} palavras; ideal 80-150)")
         elif n < 80 or n > 150:

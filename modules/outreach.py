@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from database.db import Database
-from database.models import FIRST_CONTACT_KINDS
+from database.models import FIRST_CONTACT_KINDS, PENDING_EMAIL_STATUSES
 from modules.email_checks import has_mx
 from modules.email_generator import generate_email
 from modules.followup_manager import followup_due_date
@@ -25,6 +25,7 @@ from modules.gmail_client import OPT_OUT_RE, classify_message
 from modules.guardrails import GuardrailReport, validate_email
 from modules.profile import Profile
 from modules.recruiter_finder import advance_crm, mark_do_not_contact, sendable, set_crm
+from modules.utils import demo_clause
 
 
 class OutreachError(Exception): ...
@@ -55,9 +56,16 @@ class Outreach:
         p = self.settings.resume_attachment
         return str(p) if p and Path(p).exists() else None
 
-    @property
-    def attachment_path(self) -> Optional[str]:
-        return self.attachment_for(None)
+    def pending_emails(self, include_demo: bool = True) -> list[dict]:
+        """Lista e-mails pendentes (aguardando aprovação ou aprovados) respeitando modo e demo."""
+        statuses_sql = ",".join(f"'{s}'" for s in PENDING_EMAIL_STATUSES)
+        d_clause = demo_clause(include_demo, "c.")
+        return self.db.query(
+            "SELECT e.*, c.name AS cname, c.email AS cemail, c.company AS ccompany "
+            "FROM emails e JOIN contacts c ON c.id = e.contact_id "
+            f"WHERE e.status IN ({statuses_sql}) AND e.simulated = ?{d_clause} ORDER BY e.id",
+            [int(self.settings.is_simulation)],
+        )
 
     def _email(self, email_id: int) -> dict:
         em = self.db.get("emails", email_id)
@@ -189,7 +197,7 @@ class Outreach:
     # ---------------------------------------------------- editar / aprovar
     def update_email(self, email_id: int, subject: str, body: str) -> list[str]:
         em = self._email(email_id)
-        if em["status"] not in ("aguardando_aprovacao", "aprovado"):
+        if em["status"] not in PENDING_EMAIL_STATUSES:
             raise OutreachError(f"não é possível editar e-mail com status {em['status']}")
         contact = self._contact(em["contact_id"])
         candidate = {**em, "subject": subject, "body": body}
@@ -308,8 +316,9 @@ class Outreach:
                 set_crm(self.db, em["opportunity_id"], "Resposta recebida", next_action)
             if kind == "opt_out" or OPT_OUT_RE.search(snip):
                 mark_do_not_contact(self.db, em["contact_id"], "pedido de não contato detectado na resposta")
+            statuses_sql = ",".join(f"'{s}'" for s in PENDING_EMAIL_STATUSES)
             self.db.execute(
-                "UPDATE emails SET status='descartado' WHERE contact_id=? AND kind='followup' AND status IN ('aguardando_aprovacao','aprovado')",
+                f"UPDATE emails SET status='descartado' WHERE contact_id=? AND kind='followup' AND status IN ({statuses_sql})",
                 [em["contact_id"]],
             )
             break

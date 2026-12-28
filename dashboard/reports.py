@@ -66,7 +66,9 @@ def render(ctx) -> None:
 
     st.subheader("Taxa de resposta por dimensão")
     col1, col2, col3 = st.columns(3)
-    for col, (dim, title) in zip((col1, col2, col3), (("area", "Por área"), ("language", "Por idioma"), ("kind", "Por tipo"))):
+    for col, (dim, title) in zip(
+        (col1, col2, col3), (("area", "Por área"), ("language", "Por idioma"), ("kind", "Por tipo")), strict=True
+    ):
         with col:
             st.markdown(f"**{title}**")
             rows = reporting.response_by(ctx.db, ctx.settings, dim, demo)
@@ -87,11 +89,22 @@ def render(ctx) -> None:
                 st.caption("Sem envios.")
 
     st.subheader("Empresas com maior compatibilidade")
-    top = ctx.db.dataframe(
-        "SELECT company AS empresa, COUNT(*) AS vagas, ROUND(MAX(score),1) AS maior_score, ROUND(AVG(score),1) AS score_medio "
-        "FROM opportunities WHERE passes_filters = 1" + ("" if demo else " AND is_demo = 0") +
-        " GROUP BY company_key ORDER BY maior_score DESC LIMIT 10")
-    st.dataframe(top, hide_index=True) if not top.empty else st.info("Sem dados.")
+    top = reporting.top_companies(ctx.db, n=10, include_demo=demo)
+    if top:
+        st.dataframe(
+            [
+                {
+                    "empresa": r["company"],
+                    "vagas": r["vagas"],
+                    "maior_score": r["maior_score"],
+                    "score_medio": r["score_medio"],
+                }
+                for r in top
+            ],
+            hide_index=True,
+        )
+    else:
+        st.info("Sem dados.")
 
     st.subheader("Áreas com mais oportunidades")
     areas = reporting.jobs_by_area(ctx.db, demo)
@@ -122,7 +135,7 @@ def render(ctx) -> None:
             st.write(f"{t}: {n} linhas ({export_dir / f'{t}.csv'})")
 
     dl_cols = st.columns(3)
-    for col, table in zip(dl_cols, ("opportunities", "contacts", "emails")):
+    for col, table in zip(dl_cols, ("opportunities", "contacts", "emails"), strict=True):
         df_exp = ctx.db.dataframe(f"SELECT * FROM {table}")
         csv_bytes = df_exp.to_csv(index=False).encode("utf-8-sig")
         col.download_button(

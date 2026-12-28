@@ -2,13 +2,35 @@ from __future__ import annotations
 
 import streamlit as st
 
-from dashboard.common import include_demo, jload, mode_banner
-from database.models import CRM_STATUSES
+from bootstrap import build_fetcher
+from dashboard.common import (
+    include_demo,
+    jload,
+    mode_banner,
+    safe_index,
+    selected_row_index,
+)
+from database.models import CRM_STATUSES, FIRST_CONTACT_KINDS
+from modules.application_kit import build_kit, load_resume_text
+from modules.company_research import (
+    RobotsDisallowed,
+    discover_careers_links,
+    suggested_queries,
+    upsert_company,
+)
+from modules.job_import import import_from_url
 from modules.job_matcher import CRITERIA_LABELS
 from modules.job_search import decode_csv_bytes, import_pasted, ingest, read_csv_text
 from modules.outreach import OutreachError
-from modules.recruiter_finder import contacts_from_job_posting, sendable, set_crm
+from modules.recruiter_finder import (
+    add_contact,
+    contacts_from_job_posting,
+    contacts_from_official_page,
+    sendable,
+    set_crm,
+)
 from modules.skill_extractor import AREA_LABELS, display_name
+from modules.utils import demo_clause
 
 
 def render(ctx) -> None:
@@ -16,10 +38,10 @@ def render(ctx) -> None:
     mode_banner(ctx)
     _importer(ctx)
 
+    d_clause = demo_clause(include_demo(), where=True)
     df = ctx.db.dataframe(
         "SELECT id, score, semantic_score, combined_score, score_label, title, company, location, modality, seniority, area, salary_text, crm_status, "
-        "passes_filters, filter_reason, found_at, posting_status, url, is_demo FROM opportunities"
-        + ("" if include_demo() else " WHERE is_demo = 0"))
+        f"passes_filters, filter_reason, found_at, posting_status, url, is_demo FROM opportunities{d_clause}")
     if df.empty:
         st.info("Nenhuma vaga cadastrada. Use a seção de importação acima.")
         return
@@ -72,11 +94,12 @@ def render(ctx) -> None:
     ids = list(view["id"])
     if not ids:
         return
-    sel_rows = list(getattr(getattr(ev, "selection", None), "rows", None) or [])
-    sel_idx = sel_rows[0] if sel_rows and 0 <= sel_rows[0] < len(ids) else 0
+    sel_idx = selected_row_index(ev, len(ids)) or 0
     labels = {int(r.id): f"[{r.score:.0f} - {r.score_label}] {r.title} — {r.company}" for r in view.itertuples()}
     oid = int(st.selectbox("Vaga", ids, index=sel_idx, format_func=lambda i: labels[int(i)]))
     opp = ctx.db.get("opportunities", oid)
+    if not opp:
+        return
     st.markdown(f"**{opp['title']}** · {opp['company']} · {opp['location'] or '—'} · {opp['modality']} · {opp['seniority']}")
     st.write(f"**{opp['score']}/100 — {opp['score_label']}**")
     if opp.get("semantic_score") is not None:
@@ -97,7 +120,7 @@ def render(ctx) -> None:
     if opp["url"]:
         st.link_button("Abrir vaga oficial", opp["url"])
 
-    new_status = st.selectbox("Status no CRM", CRM_STATUSES, index=CRM_STATUSES.index(opp["crm_status"]))
+    new_status = st.selectbox("Status no CRM", CRM_STATUSES, index=safe_index(CRM_STATUSES, opp["crm_status"]))
     if st.button("Atualizar status") and new_status != opp["crm_status"]:
         set_crm(ctx.db, oid, new_status)
         st.rerun()
@@ -115,10 +138,13 @@ def render(ctx) -> None:
         st.info("Sem contato com e-mail verificável para esta empresa. Registre o link/formulário oficial ou um contato com fonte.")
         _application_kit_section(ctx, opp)
         return
-    cid = int(st.selectbox("Contato", [c["id"] for c in usable],
-                           format_func=lambda i: next(f"{c['name'] or 'Recrutamento'} <{c['email']}> ({c['email_status']})" for c in usable if c["id"] == i)))
+    contact_labels = {
+        c["id"]: f"{c['name'] or 'Recrutamento'} <{c['email']}> ({c['email_status']})"
+        for c in usable
+    }
+    cid = int(st.selectbox("Contato", list(contact_labels), format_func=lambda i: contact_labels[int(i)]))
     k1, k2 = st.columns(2)
-    kind = k1.selectbox("Tipo de e-mail", ["vaga", "espontanea", "encaminhamento"])
+    kind = k1.selectbox("Tipo de e-mail", list(FIRST_CONTACT_KINDS))
     lang = k2.selectbox("Idioma", ["pt", "en"], index=0 if opp["language"] != "en" else 1)
     if st.button("Gerar e-mail + rascunho (vai para aprovação)"):
         try:
@@ -130,15 +156,6 @@ def render(ctx) -> None:
 
 
 def _company_research_expander(ctx, opp) -> None:
-    from bootstrap import build_fetcher
-    from modules.company_research import (
-        RobotsDisallowed,
-        discover_careers_links,
-        suggested_queries,
-        upsert_company,
-    )
-    from modules.recruiter_finder import contacts_from_official_page
-
     oid = opp["id"]
     with st.expander("Pesquisar site oficial da empresa"):
         website = st.text_input("URL do site oficial da empresa", key=f"site_{oid}", placeholder="https://empresa.com.br")
@@ -177,21 +194,10 @@ def _company_research_expander(ctx, opp) -> None:
 
 
 def _application_kit_section(ctx, opp) -> None:
-    from pathlib import Path
-
-    from modules.application_kit import build_kit
-    from modules.resume_analyzer import extract_pdf_text
-
     with st.expander("Kit de candidatura (vagas sem e-mail)"):
-        resume_text = None
-        attach = ctx.outreach.attachment_for(opp.get("area"))
-        if attach and Path(attach).suffix.lower() == ".pdf" and Path(attach).exists():
-            try:
-                resume_text = extract_pdf_text(attach)
-            except Exception:
-                resume_text = None
+        resume_text = load_resume_text(ctx.outreach, opp.get("area"))
         try:
-            kit = build_kit(ctx.profile, opp, resume_text=resume_text, ai=ctx.ai)
+            kit = build_kit(ctx.profile, opp, resume_text=resume_text)
         except ValueError as exc:
             st.warning(str(exc))
             return
@@ -220,23 +226,21 @@ def _application_kit_section(ctx, opp) -> None:
 
 
 def _contact_form(ctx, opp) -> None:
-    with st.expander("Cadastrar contato manualmente (exige fonte)"):
-        with st.form(f"contact_{opp['id']}"):
-            name = st.text_input("Nome (opcional)")
-            role = st.text_input("Cargo (opcional)")
-            email = st.text_input("E-mail publicado (deixe vazio se só houver link/formulário)")
-            link = st.text_input("Link profissional ou formulário oficial")
-            source_url = st.text_input("URL da fonte onde o e-mail está publicado")
-            attested = st.checkbox("Declaro que este e-mail está publicado na URL acima")
-            if st.form_submit_button("Salvar contato"):
-                from modules.recruiter_finder import add_contact
-                cid, v = add_contact(ctx.db, opp["company"], name=name, role=role, email=email or None,
-                                     source_type="manual_user_attested" if email else "official_form",
-                                     source_url=source_url or link, attested=attested, profile_url=link,
-                                     opportunity_id=opp["id"])
-                st.success("Contato salvo.") if cid else st.error("; ".join(v.errors))
-                for w in v.warnings:
-                    st.warning(w)
+    with st.expander("Cadastrar contato manualmente (exige fonte)"), st.form(f"contact_{opp['id']}"):
+        name = st.text_input("Nome (opcional)")
+        role = st.text_input("Cargo (opcional)")
+        email = st.text_input("E-mail publicado (deixe vazio se só houver link/formulário)")
+        link = st.text_input("Link profissional ou formulário oficial")
+        source_url = st.text_input("URL da fonte onde o e-mail está publicado")
+        attested = st.checkbox("Declaro que este e-mail está publicado na URL acima")
+        if st.form_submit_button("Salvar contato"):
+            cid, v = add_contact(ctx.db, opp["company"], name=name, role=role, email=email or None,
+                                 source_type="manual_user_attested" if email else "official_form",
+                                 source_url=source_url or link, attested=attested, profile_url=link,
+                                 opportunity_id=opp["id"])
+            st.success("Contato salvo.") if cid else st.error("; ".join(v.errors))
+            for w in v.warnings:
+                st.warning(w)
 
 
 def _importer(ctx) -> None:
@@ -244,10 +248,6 @@ def _importer(ctx) -> None:
         with st.form("import_url_form"):
             job_url = st.text_input("Colar link da vaga (respeita robots.txt)")
             if st.form_submit_button("Importar por URL") and job_url.strip():
-                from bootstrap import build_fetcher
-                from modules.company_research import RobotsDisallowed
-                from modules.job_import import import_from_url
-
                 try:
                     rep, parsed = import_from_url(ctx.db, ctx.profile, build_fetcher(ctx.settings), job_url.strip())
                     if rep.new:

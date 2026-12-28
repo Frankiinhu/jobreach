@@ -88,7 +88,7 @@ class ScoreResult:
 
 
 def _technical(profile: Profile, required: set[str], preferred: set[str]):
-    weights = {**{s: 1.0 for s in required}, **{s: 0.5 for s in preferred}}
+    weights = {**dict.fromkeys(required, 1.0), **dict.fromkeys(preferred, 0.5)}
     if not weights:
         return 35.0, [], []
     total = sum(weights.values())

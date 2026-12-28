@@ -1,10 +1,37 @@
-"""Cliente HTTP educado (User-Agent identificado, pausa entre chamadas) e utilidades."""
+"""Cliente HTTP educado (User-Agent identificado, pausa entre chamadas) e utilidades de conectores."""
 from __future__ import annotations
 
 import html
 import re
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
+
+WORKPLACE_MAP: dict[str, str] = {
+    "remote": "remota",
+    "hybrid": "híbrida",
+    "on-site": "presencial",
+    "onsite": "presencial",
+}
+
+
+def normalize_workplace(raw: Any) -> str:
+    """Normaliza valores de modalidade vindos de APIs ATS (Remote, Hybrid, on-site, OnSite)."""
+    key = str(raw or "").strip().lower().replace(" ", "")
+    return WORKPLACE_MAP.get(key, "")
+
+
+class BoardJobSource:
+    """Base compartilhada para conectores baseados em lista de boards/tokens."""
+
+    def __init__(
+        self,
+        boards: list[dict[str, Any]],
+        http: Any,
+        title_filter: Optional[Callable[[str], bool]] = None,
+    ):
+        self.boards = boards
+        self.http = http
+        self.title_filter = title_filter or (lambda _t: True)
 
 
 class HttpClient:

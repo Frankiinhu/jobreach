@@ -152,9 +152,8 @@ class MxCheckTest(unittest.TestCase):
         cid = seed_contact(db)
         oid = seed_opp(db, p)
         eid = out.prepare_email(cid, oid, "vaga")
-        with mock.patch("modules.outreach.has_mx", return_value=False):
-            with self.assertRaises(ContactNotSendable):
-                out.approve(eid)
+        with mock.patch("modules.outreach.has_mx", return_value=False), self.assertRaises(ContactNotSendable):
+            out.approve(eid)
 
 
 if __name__ == "__main__":

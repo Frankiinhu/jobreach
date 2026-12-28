@@ -6,8 +6,14 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import yaml
+
 from bootstrap import build_context, build_fetcher
-from modules import followup_manager, reporting
+from database.models import FIRST_CONTACT_KINDS
+from modules import followup_manager, health, jobs_runner, reporting
+from modules.ai_eval import run_ai_eval
+from modules.application_kit import build_kit, load_resume_text
+from modules.company_research import discover_careers_links, suggested_queries, upsert_company
 from modules.demo import purge_demo, seed_demo
 from modules.job_import import import_from_url
 from modules.job_search import import_pasted, ingest, read_csv_jobs, rescore_all
@@ -16,8 +22,14 @@ from modules.outreach import OutreachError
 from modules.posting_checker import check_postings
 from modules.profile import Profile
 from modules.profile_builder import draft_profile_from_text, suggest_queries
-from modules.recruiter_finder import add_contact, contacts_from_job_posting, mark_do_not_contact
+from modules.recruiter_finder import (
+    add_contact,
+    contacts_from_job_posting,
+    contacts_from_official_page,
+    mark_do_not_contact,
+)
 from modules.resume_analyzer import extract_pdf_text, format_report, market_gaps
+from modules.semantic_reranker import SEMANTIC_BACKENDS, build_embedder, rerank_opportunities
 
 log = get_logger("cli")
 
@@ -39,8 +51,6 @@ def cmd_profile(ctx, a):
 
 
 def cmd_onboard(ctx, a):
-    import yaml
-
     text = extract_pdf_text(a.pdf)
     ai = ctx.ai if a.use_ai else None
     draft = draft_profile_from_text(text, ai=ai)
@@ -71,9 +81,6 @@ def cmd_check_postings(ctx, a):
 
 
 def cmd_research(ctx, a):
-    from modules.company_research import discover_careers_links, suggested_queries, upsert_company
-    from modules.recruiter_finder import contacts_from_official_page
-
     upsert_company(ctx.db, a.company, website=a.website)
     fetcher = build_fetcher(ctx.settings)
     links = discover_careers_links(fetcher, a.website)
@@ -94,16 +101,11 @@ def cmd_research(ctx, a):
 
 
 def cmd_kit(ctx, a):
-    from modules.application_kit import build_kit
-
     opp = ctx.db.get("opportunities", a.opp)
     if not opp:
         raise OutreachError(f"oportunidade {a.opp} não encontrada")
-    resume_text = None
-    attach = ctx.outreach.attachment_for(opp.get("area"))
-    if attach and Path(attach).suffix.lower() == ".pdf" and Path(attach).exists():
-        resume_text = extract_pdf_text(attach)
-    kit = build_kit(ctx.profile, opp, resume_text=resume_text, ai=ctx.ai)
+    resume_text = load_resume_text(ctx.outreach, opp.get("area"))
+    kit = build_kit(ctx.profile, opp, resume_text=resume_text)
     print(f"=== NOTA LINKEDIN ({len(kit.linkedin_note)}/300) ===\n{kit.linkedin_note}\n")
     print(f"=== MENSAGEM LINKEDIN ({len(kit.linkedin_message)}/800) ===\n{kit.linkedin_message}\n")
     print("=== RESPOSTAS DE FORMULÁRIO ===")
@@ -131,17 +133,13 @@ def cmd_add_job(ctx, a):
 
 
 def cmd_fetch_jobs(ctx, a):
-    from modules.jobs_runner import fetch_all
-
-    for line in fetch_all(ctx):
+    for line in jobs_runner.fetch_all(ctx):
         print(line)
 
 
 def cmd_rescore(ctx, a):
     print(f"{rescore_all(ctx.db, ctx.profile)} vagas recalculadas")
     if ctx.settings.semantic_backend != "none":
-        from modules.semantic_reranker import build_embedder, rerank_opportunities
-
         try:
             embedder = build_embedder(ctx.settings)
             if embedder is not None:
@@ -152,8 +150,6 @@ def cmd_rescore(ctx, a):
 
 
 def cmd_rerank(ctx, a):
-    from modules.semantic_reranker import build_embedder, rerank_opportunities
-
     backend = a.backend or (ctx.settings.semantic_backend if ctx.settings.semantic_backend != "none" else "auto")
     weight = ctx.settings.semantic_weight if a.weight is None else a.weight
     embedder = build_embedder(ctx.settings, backend_override=backend)
@@ -193,7 +189,7 @@ def cmd_prepare(ctx, a):
 
 
 def cmd_review(ctx, a):
-    for em in ctx.db.query("SELECT e.id, e.kind, e.subject, e.status FROM emails e WHERE status IN ('aguardando_aprovacao','aprovado') ORDER BY id"):
+    for em in ctx.outreach.pending_emails():
         print(f"#{em['id']} [{em['status']}] ({em['kind']}) {em['subject']}")
     print("Cota restante:", ctx.outreach.remaining_quota())
 
@@ -231,23 +227,17 @@ def cmd_dnc(ctx, a):
 
 def cmd_daily(ctx, a):
     """Rotina agendável. NUNCA envia e-mails: só busca, pontua, sincroniza respostas e sugere ações."""
-    from modules.jobs_runner import run_daily
-
-    for line in run_daily(ctx):
+    for line in jobs_runner.run_daily(ctx):
         print(line)
 
 
 def cmd_doctor(ctx, a):
-    from modules.health import run_checks
-
     tag = {"ok": "OK", "warn": "WARN", "error": "ERROR"}
-    for c in run_checks(ctx, call_ai=a.test_ai):
+    for c in health.run_checks(ctx, call_ai=a.test_ai):
         print(f"[{tag.get(c.level, c.level)}] {c.name}: {c.detail}")
 
 
 def cmd_eval_ai(ctx, a):
-    from modules.ai_eval import run_ai_eval
-
     res = run_ai_eval(ctx.profile, ctx.ai, n=a.n, out_path=Path(a.out))
     if not res["ran"]:
         print(f"Avaliação de IA ignorada: {res['reason']}.")
@@ -312,7 +302,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("fetch-jobs", cmd_fetch_jobs, "busca nas fontes do watchlist.yaml")
     add("rescore", cmd_rescore, "recalcula pontuações")
     p = add("rerank", cmd_rerank, "re-ranqueia vagas usando embeddings semânticos locais")
-    p.add_argument("--backend", choices=["auto", "tfidf", "fastembed", "sentence_transformers", "ollama", "none"])
+    p.add_argument("--backend", choices=list(SEMANTIC_BACKENDS))
     p.add_argument("--weight", type=float)
     p.add_argument("--no-demo", action="store_true")
     add("contacts-from-posting", cmd_contacts_from_posting, "extrai e-mails publicados na descrição da vaga").add_argument("--opp", type=int, required=True)
@@ -323,7 +313,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--opp", type=int)
     p = add("prepare", cmd_prepare, "gera e-mail + rascunho (aguarda aprovação)")
     p.add_argument("--contact", type=int, required=True); p.add_argument("--opp", type=int)
-    p.add_argument("--kind", default="vaga", choices=["vaga", "espontanea", "encaminhamento"]); p.add_argument("--lang", choices=["pt", "en"])
+    p.add_argument("--kind", default="vaga", choices=list(FIRST_CONTACT_KINDS)); p.add_argument("--lang", choices=["pt", "en"])
     add("review", cmd_review, "lista e-mails pendentes")
     add("approve", cmd_approve, "aprova um e-mail").add_argument("email_id", type=int)
     add("send", cmd_send, "envia e-mail APROVADO").add_argument("email_id", type=int)

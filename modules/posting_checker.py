@@ -7,6 +7,7 @@ from typing import Optional
 
 from database.db import Database
 from modules.company_research import PoliteFetcher, RobotsDisallowed
+from modules.utils import demo_clause
 
 _CLOSED_RE = re.compile(
     r"vaga encerrada|nao esta mais disponivel|não está mais disponível|"
@@ -14,6 +15,7 @@ _CLOSED_RE = re.compile(
     r"esta vaga foi encerrada",
     re.I,
 )
+_HTTP_CLOSED_RE = re.compile(r"\b(?:404|410)\b")
 
 
 def _is_stale(checked_at: Optional[str], today: date, max_age_days: int) -> bool:
@@ -36,11 +38,11 @@ def check_postings(
 ) -> dict:
     """Verifica URLs de vagas abertas e atualiza posting_status e posting_checked_at."""
     ref = today or date.today()
-    demo_clause = "" if include_demo else " AND is_demo = 0"
+    d_clause = demo_clause(include_demo)
     rows = db.query(
         f"""SELECT id, url, posting_checked_at FROM opportunities
            WHERE url IS NOT NULL AND url != ''
-             AND crm_status NOT IN ('Encerrado', 'Sem retorno'){demo_clause}
+             AND crm_status NOT IN ('Encerrado', 'Sem retorno'){d_clause}
            ORDER BY posting_checked_at IS NOT NULL, posting_checked_at ASC"""
     )
     stats = {"verificadas": 0, "ativas": 0, "encerradas": 0, "bloqueadas_robots": 0, "erros": 0}
@@ -52,7 +54,7 @@ def check_postings(
         url = r["url"]
         now_str = ref.isoformat()
         try:
-            text = fetcher.get_optional(url) if hasattr(fetcher, "get_optional") else fetcher.get(url)
+            text = fetcher.get_optional(url)
             if text is None:
                 status = "encerrada (404/410)"
                 stats["encerradas"] += 1
@@ -66,8 +68,8 @@ def check_postings(
             status = "não verificável (robots.txt)"
             stats["bloqueadas_robots"] += 1
         except Exception as exc:
-            msg = str(exc)
-            if "410" in msg or "404" in msg:
+            status_code = getattr(getattr(exc, "response", None), "status_code", None)
+            if status_code in (404, 410) or (status_code is None and _HTTP_CLOSED_RE.search(str(exc))):
                 status = "encerrada (404/410)"
                 stats["encerradas"] += 1
             else:

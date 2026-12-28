@@ -15,8 +15,10 @@ from html.parser import HTMLParser
 from typing import Optional
 
 from database.db import Database, now_iso
+from database.models import SENDABLE_EMAIL_STATUSES
 from modules.company_research import PoliteFetcher, domain_of
 from modules.job_search import normalize_company
+from modules.utils import EMAIL_RE
 
 SOURCE_TYPES = {
     "job_posting": "anúncio oficial da vaga",
@@ -26,7 +28,7 @@ SOURCE_TYPES = {
     "manual_user_attested": "atestado pelo usuário (com URL da fonte)",
 }
 FREEMAIL = {"gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "yahoo.com.br", "live.com", "icloud.com", "bol.com.br", "uol.com.br"}
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+_EMAIL_RE = EMAIL_RE
 _BAD_LOCAL = re.compile(r"^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|abuse)$", re.I)
 
 
@@ -197,7 +199,7 @@ def sendable(contact: dict) -> tuple[bool, str]:
         return False, "contato marcado como 'não contatar'"
     if not contact.get("email"):
         return False, "contato sem e-mail verificável"
-    if contact.get("email_status") not in ("verificado_publicado", "atestado_usuario"):
+    if contact.get("email_status") not in SENDABLE_EMAIL_STATUSES:
         return False, "e-mail sem procedência verificada"
     return True, ""
 

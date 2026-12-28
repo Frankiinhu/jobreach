@@ -221,7 +221,7 @@ class MarketGapsAndPostingCheckerTest(unittest.TestCase):
             {"title": "Estágio em Dados", "company": "A", "location": "Recife", "description": "Python, SQL, Power BI, Docker"},
             {"title": "Estágio Backend", "company": "B", "location": "Recife", "description": "Python, Docker"},
         ], "test")
-        gaps = dict((k, (c, pct)) for k, c, pct in market_gaps(db))
+        gaps = {k: (c, pct) for k, c, pct in market_gaps(db)}
         self.assertEqual(gaps["docker"], (2, 100.0))
         self.assertEqual(gaps["power bi"], (1, 50.0))
 

@@ -4,27 +4,31 @@ from __future__ import annotations
 from typing import Optional
 
 from database.db import Database
+from database.models import PENDING_EMAIL_STATUSES, SENDABLE_EMAIL_STATUSES
+from modules.utils import demo_clause
 
 
-def _demo_clause(include_demo: bool, alias: str = "") -> str:
-    return "" if include_demo else f" AND {alias}is_demo = 0"
+def _sql_in(values: tuple[str, ...]) -> str:
+    return ",".join(f"'{v}'" for v in values)
 
 
 def overview(db: Database, settings, include_demo: bool = True) -> dict:
     sim = int(settings.is_simulation)
-    d = lambda a="": _demo_clause(include_demo, a)
+    d = lambda a="": demo_clause(include_demo, a)
     opp = lambda cond: int(db.scalar(f"SELECT COUNT(*) FROM opportunities WHERE {cond}{d()}"))
     sent = int(db.scalar(
         f"SELECT COUNT(*) FROM emails e JOIN contacts c ON c.id=e.contact_id WHERE e.status='enviado' AND e.simulated=?{d('c.')}", [sim]))
     replies = int(db.scalar(
         f"SELECT COUNT(*) FROM emails e JOIN contacts c ON c.id=e.contact_id WHERE e.status='enviado' AND e.reply_detected=1 AND e.simulated=?{d('c.')}", [sim]))
+    pending_sql = _sql_in(PENDING_EMAIL_STATUSES)
     return {
         "vagas_encontradas": opp("1=1"),
         "vagas_compativeis": opp("score >= 70 AND passes_filters = 1"),
         "vagas_prioritarias": opp("score >= 85 AND passes_filters = 1"),
         "recrutadores_identificados": int(db.scalar(f"SELECT COUNT(*) FROM contacts WHERE email IS NOT NULL{d()}")),
         "emails_preparados": int(db.scalar(
-            f"SELECT COUNT(*) FROM emails e JOIN contacts c ON c.id=e.contact_id WHERE e.status IN ('aguardando_aprovacao','aprovado'){d('c.')}")),
+            f"SELECT COUNT(*) FROM emails e JOIN contacts c ON c.id=e.contact_id "
+            f"WHERE e.status IN ({pending_sql}) AND e.simulated=?{d('c.')}", [sim])),
         "emails_enviados": sent,
         "respostas_recebidas": replies,
         "processos_em_andamento": opp("crm_status = 'Processo seletivo iniciado'"),
@@ -35,11 +39,11 @@ def overview(db: Database, settings, include_demo: bool = True) -> dict:
 def response_rate(db: Database, settings, include_demo: bool = True) -> Optional[float]:
     sim = int(settings.is_simulation)
     sent = int(db.scalar(
-        f"SELECT COUNT(*) FROM emails e JOIN contacts c ON c.id=e.contact_id WHERE e.status='enviado' AND e.kind != 'followup' AND e.simulated=?{_demo_clause(include_demo, 'c.')}", [sim]))
+        f"SELECT COUNT(*) FROM emails e JOIN contacts c ON c.id=e.contact_id WHERE e.status='enviado' AND e.kind != 'followup' AND e.simulated=?{demo_clause(include_demo, 'c.')}", [sim]))
     if not sent:
         return None  # sem envios: não inventamos taxa
     replied = int(db.scalar(
-        f"SELECT COUNT(*) FROM emails e JOIN contacts c ON c.id=e.contact_id WHERE e.status='enviado' AND e.kind != 'followup' AND e.reply_detected=1 AND e.simulated=?{_demo_clause(include_demo, 'c.')}", [sim]))
+        f"SELECT COUNT(*) FROM emails e JOIN contacts c ON c.id=e.contact_id WHERE e.status='enviado' AND e.kind != 'followup' AND e.reply_detected=1 AND e.simulated=?{demo_clause(include_demo, 'c.')}", [sim]))
     return round(100 * replied / sent, 1)
 
 
@@ -52,7 +56,7 @@ def response_by_score_band(db: Database, settings, include_demo: bool = True) ->
             JOIN contacts c ON c.id = e.contact_id
             LEFT JOIN opportunities o ON o.id = e.opportunity_id
             WHERE e.status = 'enviado' AND e.kind != 'followup' AND e.simulated = ?
-                  AND o.score IS NOT NULL{_demo_clause(include_demo, 'c.')}""",
+                  AND o.score IS NOT NULL{demo_clause(include_demo, 'c.')}""",
         [sim],
     )
     bands = [
@@ -89,7 +93,7 @@ def response_by(db: Database, settings, dimension: str, include_demo: bool = Tru
             FROM emails e
             JOIN contacts c ON c.id = e.contact_id
             LEFT JOIN opportunities o ON o.id = e.opportunity_id
-            WHERE e.status = 'enviado' AND e.kind != 'followup' AND e.simulated = ?{_demo_clause(include_demo, 'c.')}
+            WHERE e.status = 'enviado' AND e.kind != 'followup' AND e.simulated = ?{demo_clause(include_demo, 'c.')}
             GROUP BY grupo
             ORDER BY enviados DESC, grupo ASC""",
         [sim],
@@ -110,15 +114,16 @@ def response_by(db: Database, settings, dimension: str, include_demo: bool = Tru
 def funnel(db: Database, settings, include_demo: bool = True) -> list[dict]:
     """Funil completo com conversão sobre etapa anterior e sobre o topo."""
     sim = int(settings.is_simulation)
-    do = _demo_clause(include_demo, "")
-    do_o = _demo_clause(include_demo, "o.")
-    dc = _demo_clause(include_demo, "c.")
+    do = demo_clause(include_demo, "")
+    do_o = demo_clause(include_demo, "o.")
+    dc = demo_clause(include_demo, "c.")
+    sendable_sql = _sql_in(SENDABLE_EMAIL_STATUSES)
 
     total_opps = int(db.scalar(f"SELECT COUNT(*) FROM opportunities WHERE 1=1{do}"))
     with_contact = int(db.scalar(
         f"""SELECT COUNT(DISTINCT o.id) FROM opportunities o
             JOIN contacts c ON (c.opportunity_id = o.id OR c.company_key = o.company_key)
-            WHERE c.email IS NOT NULL AND c.email_status IN ('verificado_publicado','atestado_usuario'){do_o}"""
+            WHERE c.email IS NOT NULL AND c.email_status IN ({sendable_sql}){do_o}"""
     ))
     prepared_or_portal = int(db.scalar(
         f"""SELECT COUNT(DISTINCT o.id) FROM opportunities o
@@ -177,15 +182,15 @@ def funnel(db: Database, settings, include_demo: bool = True) -> list[dict]:
 def top_companies(db: Database, n: int = 10, include_demo: bool = True) -> list[dict]:
     return db.query(
         f"""SELECT company, COUNT(*) AS vagas, ROUND(MAX(score),1) AS maior_score, ROUND(AVG(score),1) AS score_medio
-            FROM opportunities WHERE passes_filters = 1{_demo_clause(include_demo)}
+            FROM opportunities WHERE passes_filters = 1{demo_clause(include_demo)}
             GROUP BY company_key ORDER BY maior_score DESC, vagas DESC LIMIT ?""", [n])
 
 
 def jobs_by_area(db: Database, include_demo: bool = True) -> list[dict]:
     return db.query(
-        f"SELECT area, COUNT(*) AS vagas, ROUND(AVG(score),1) AS score_medio FROM opportunities WHERE 1=1{_demo_clause(include_demo)} GROUP BY area ORDER BY vagas DESC")
+        f"SELECT area, COUNT(*) AS vagas, ROUND(AVG(score),1) AS score_medio FROM opportunities WHERE 1=1{demo_clause(include_demo)} GROUP BY area ORDER BY vagas DESC")
 
 
 def jobs_by_status(db: Database, include_demo: bool = True) -> list[dict]:
     return db.query(
-        f"SELECT crm_status, COUNT(*) AS vagas FROM opportunities WHERE 1=1{_demo_clause(include_demo)} GROUP BY crm_status ORDER BY vagas DESC")
+        f"SELECT crm_status, COUNT(*) AS vagas FROM opportunities WHERE 1=1{demo_clause(include_demo)} GROUP BY crm_status ORDER BY vagas DESC")

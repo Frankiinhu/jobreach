@@ -16,6 +16,7 @@ CRM_STATUSES = [
 ]
 
 EMAIL_STATUSES = ["aguardando_aprovacao", "aprovado", "enviado", "descartado", "falhou"]
+PENDING_EMAIL_STATUSES = ("aguardando_aprovacao", "aprovado")
 EMAIL_KINDS = ["vaga", "espontanea", "encaminhamento", "followup"]
 FIRST_CONTACT_KINDS = ("vaga", "espontanea", "encaminhamento")
 

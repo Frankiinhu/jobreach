@@ -10,6 +10,7 @@ from modules.job_search import ingest, is_relevant_title
 from modules.logging_utils import get_logger
 from modules.posting_checker import check_postings
 from modules.recruiter_finder import contacts_from_job_posting
+from modules.utils import demo_clause
 
 log = get_logger("jobs_runner")
 
@@ -40,9 +41,10 @@ def run_daily(ctx, check_urls: bool = True) -> list[str]:
     """Rotina agendável. NUNCA envia e-mails: busca, pontua, verifica URLs/respostas e sugere ações."""
     lines = list(fetch_all(ctx))
     created = 0
+    d_clause = demo_clause(ctx.settings.is_simulation)
     for row in ctx.db.query(
         "SELECT id FROM opportunities WHERE score >= 70 AND passes_filters = 1 "
-        "AND crm_status = 'Oportunidade identificada'"
+        f"AND crm_status = 'Oportunidade identificada'{d_clause}"
     ):
         created += len(contacts_from_job_posting(ctx.db, row["id"]))
     lines.append(f"contatos publicados nas vagas: {created}")
@@ -66,19 +68,15 @@ def run_daily(ctx, check_urls: bool = True) -> list[str]:
 
     due = followup_manager.due_followups(ctx.db, ctx.settings, date.today())
     if due:
-        for r in due:
-            lines.append(
-                f"e-mail #{r['id']} para {r['contact_name'] or r['contact_company']} "
-                f"(vencia em {r['due_date']}) -> python cli.py followup {r['id']}"
-            )
+        lines.extend(
+            f"e-mail #{r['id']} para {r['contact_name'] or r['contact_company']} "
+            f"(vencia em {r['due_date']}) -> python cli.py followup {r['id']}"
+            for r in due
+        )
     else:
         lines.append("Nenhum follow-up pendente.")
 
-    pending = ctx.db.query(
-        "SELECT e.id, e.kind, e.subject, e.status FROM emails e "
-        "WHERE status IN ('aguardando_aprovacao','aprovado') ORDER BY id"
-    )
-    for em in pending:
-        lines.append(f"#{em['id']} [{em['status']}] ({em['kind']}) {em['subject']}")
+    pending = ctx.outreach.pending_emails(include_demo=ctx.settings.is_simulation)
+    lines.extend(f"#{em['id']} [{em['status']}] ({em['kind']}) {em['subject']}" for em in pending)
     lines.append(f"Cota restante: {ctx.outreach.remaining_quota()}")
     return lines

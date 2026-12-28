@@ -47,6 +47,16 @@ def _save_profile_data(ctx, data: dict) -> str:
     return f"Perfil salvo em {path} (backup .bak criado). {n} vaga(s) recalculada(s)."
 
 
+def _save_profile_yaml(ctx, raw_yaml: str) -> None:
+    try:
+        data = yaml.safe_load(raw_yaml)
+        if not isinstance(data, dict):
+            raise ValueError("O YAML precisa ser um mapeamento (dict).")
+        st.success(_save_profile_data(ctx, data))
+    except Exception as exc:
+        st.error(f"YAML inválido ({type(exc).__name__}): {exc}")
+
+
 def _load_watchlist_text(ctx) -> str:
     wl_path = Path(ctx.settings.watchlist_path)
     if wl_path.exists():
@@ -99,14 +109,7 @@ def _render_onboarding(ctx) -> None:
     if draft_yaml:
         edited = st.text_area("Rascunho YAML (revise antes de salvar)", draft_yaml, height=380, key="onboard_yaml_edit")
         if st.button("Salvar como profile.yaml"):
-            try:
-                data = yaml.safe_load(edited)
-                if not isinstance(data, dict):
-                    raise ValueError("O YAML precisa ser um mapeamento (dict).")
-                msg = _save_profile_data(ctx, data)
-                st.success(msg)
-            except Exception as exc:
-                st.error(f"YAML inválido ({type(exc).__name__}): {exc}")
+            _save_profile_yaml(ctx, edited)
 
         queries = st.session_state.get("onboard_queries", [])
         if queries:
@@ -186,13 +189,7 @@ def _render_profile_editor(ctx) -> None:
         current_yaml = yaml.safe_dump(ctx.profile.data, allow_unicode=True, sort_keys=False)
         raw_edit = st.text_area("profile.yaml", current_yaml, height=400, key="profile_raw_yaml")
         if st.button("Salvar YAML do perfil"):
-            try:
-                data = yaml.safe_load(raw_edit)
-                if not isinstance(data, dict):
-                    raise ValueError("O YAML precisa ser um mapeamento (dict).")
-                st.success(_save_profile_data(ctx, data))
-            except Exception as exc:
-                st.error(f"YAML inválido ({type(exc).__name__}): {exc}")
+            _save_profile_yaml(ctx, raw_edit)
 
 
 def _render_sources_editor(ctx) -> None:

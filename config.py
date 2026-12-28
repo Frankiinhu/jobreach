@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional
 
+from modules.utils import clamp_float, clamp_int
+
 BASE_DIR = Path(__file__).resolve().parent
 
 # Tetos definidos no briefing. O .env só pode REDUZIR esses valores, nunca aumentar.
@@ -20,14 +22,6 @@ HARD_MAX_PER_WEEK = 20
 # drafts:     cria rascunhos reais no Gmail, mas o envio fica bloqueado
 # live:       cria rascunhos e envia, SOMENTE após aprovação explícita
 GMAIL_MODES = ("simulation", "drafts", "live")
-
-
-def _clamp_int(value, default: int, lo: int, hi: int) -> int:
-    try:
-        n = int(value)
-    except (TypeError, ValueError):
-        n = default
-    return max(lo, min(hi, n))
 
 
 def _path(value: Optional[str], default: Path) -> Path:
@@ -109,19 +103,15 @@ def load_settings(env: Optional[Mapping[str, str]] = None, use_dotenv: bool = Tr
     db_path = ":memory:" if raw_db_path == ":memory:" else str(_path(raw_db_path or None, BASE_DIR / "data" / "outreach.db"))
     sem_backend_raw = (env.get("SEMANTIC_BACKEND") or "none").strip().lower()
     sem_backend = sem_backend_raw if sem_backend_raw in ("none", "auto", "fastembed", "sentence_transformers", "ollama", "tfidf") else "none"
-    try:
-        sem_weight = float(env.get("SEMANTIC_WEIGHT") or 0.20)
-    except (TypeError, ValueError):
-        sem_weight = 0.20
-    sem_weight = max(0.0, min(0.40, sem_weight))
+    sem_weight = clamp_float(env.get("SEMANTIC_WEIGHT"), 0.20, 0.0, 0.40)
     return Settings(
         db_path=db_path,
         profile_path=_path(env.get("PROFILE_PATH"), BASE_DIR / "profile.yaml"),
         watchlist_path=_path(env.get("WATCHLIST_PATH"), BASE_DIR / "watchlist.yaml"),
         gmail_mode=mode,
-        max_per_day=_clamp_int(env.get("MAX_EMAILS_PER_DAY"), HARD_MAX_PER_DAY, 0, HARD_MAX_PER_DAY),
-        max_per_week=_clamp_int(env.get("MAX_EMAILS_PER_WEEK"), HARD_MAX_PER_WEEK, 0, HARD_MAX_PER_WEEK),
-        followup_business_days=_clamp_int(env.get("FOLLOWUP_BUSINESS_DAYS"), 7, 1, 30),
+        max_per_day=clamp_int(env.get("MAX_EMAILS_PER_DAY"), HARD_MAX_PER_DAY, 0, HARD_MAX_PER_DAY),
+        max_per_week=clamp_int(env.get("MAX_EMAILS_PER_WEEK"), HARD_MAX_PER_WEEK, 0, HARD_MAX_PER_WEEK),
+        followup_business_days=clamp_int(env.get("FOLLOWUP_BUSINESS_DAYS"), 7, 1, 30),
         client_secret_file=_path(env.get("GOOGLE_CLIENT_SECRET_FILE"), BASE_DIR / "secrets" / "client_secret.json"),
         token_file=_path(env.get("GOOGLE_TOKEN_FILE"), BASE_DIR / "secrets" / "token.json"),
         resume_attachment=_path(attach, BASE_DIR) if attach else None,
@@ -134,9 +124,9 @@ def load_settings(env: Optional[Mapping[str, str]] = None, use_dotenv: bool = Tr
         ai_model=(env.get("AI_MODEL") or "").strip() or None,
         adzuna_app_id=env.get("ADZUNA_APP_ID") or None,
         adzuna_app_key=env.get("ADZUNA_APP_KEY") or None,
-        adzuna_max_calls_per_run=_clamp_int(env.get("ADZUNA_MAX_CALLS_PER_RUN"), 12, 0, 100),
+        adzuna_max_calls_per_run=clamp_int(env.get("ADZUNA_MAX_CALLS_PER_RUN"), 12, 0, 100),
         github_token=(env.get("GITHUB_TOKEN") or "").strip() or None,
-        http_delay_seconds=float(env.get("HTTP_DELAY_SECONDS") or 1.0),
+        http_delay_seconds=clamp_float(env.get("HTTP_DELAY_SECONDS"), 1.0, 0.0, 60.0),
         user_agent=env.get("HTTP_USER_AGENT") or "job-outreach-automation/1.0 (uso pessoal; respeita robots.txt)",
         demo_mode=demo_mode,
         semantic_backend=sem_backend,

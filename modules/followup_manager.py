@@ -5,8 +5,10 @@ from datetime import date, datetime, timedelta
 from typing import Iterable
 
 from database.db import Database
+from database.models import FIRST_CONTACT_KINDS
 from modules.holidays_br import br_holidays
 from modules.recruiter_finder import set_crm
+from modules.utils import demo_clause
 
 
 def add_business_days(start: date, n: int, holidays: Iterable[date] = ()) -> date:
@@ -27,12 +29,13 @@ def followup_due_date(sent_at_iso: str, business_days: int, holidays: Iterable[d
 
 def due_followups(db: Database, settings, today: date, include_demo: bool = True) -> list[dict]:
     """E-mails de primeiro contato elegíveis a UM follow-up (sujeito à sua aprovação)."""
-    demo_clause = "" if include_demo else " AND c.is_demo = 0"
+    d_clause = demo_clause(include_demo, "c.")
+    kinds_sql = ",".join(f"'{k}'" for k in FIRST_CONTACT_KINDS)
     rows = db.query(
         f"""SELECT e.*, c.name AS contact_name, c.company AS contact_company
            FROM emails e JOIN contacts c ON c.id = e.contact_id
-           WHERE e.status = 'enviado' AND e.kind IN ('vaga','espontanea','encaminhamento')
-             AND e.reply_detected = 0 AND c.do_not_contact = 0 AND e.simulated = ?{demo_clause}
+           WHERE e.status = 'enviado' AND e.kind IN ({kinds_sql})
+             AND e.reply_detected = 0 AND c.do_not_contact = 0 AND e.simulated = ?{d_clause}
              AND NOT EXISTS (SELECT 1 FROM emails f WHERE f.contact_id = e.contact_id
                              AND f.kind = 'followup' AND f.status != 'descartado')""",
         [int(settings.is_simulation)],

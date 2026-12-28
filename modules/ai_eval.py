@@ -95,18 +95,20 @@ def run_ai_eval(
             "warnings": "; ".join(draft.warnings),
         })
 
-    pct = lambda x: round(100.0 * x / total, 1) if total else 0.0
+    def _pct(x: int) -> float:
+        return round(100.0 * x / total, 1) if total else 0.0
+
     result = {
         "ran": True,
         "total": total,
         "ai_accepted": ai_accepted,
-        "ai_accepted_pct": pct(ai_accepted),
+        "ai_accepted_pct": _pct(ai_accepted),
         "guardrail_rejected": guardrail_rejected,
-        "guardrail_rejected_pct": pct(guardrail_rejected),
+        "guardrail_rejected_pct": _pct(guardrail_rejected),
         "ai_failed": ai_failed,
-        "ai_failed_pct": pct(ai_failed),
+        "ai_failed_pct": _pct(ai_failed),
         "clean_final": clean_final,
-        "clean_final_pct": pct(clean_final),
+        "clean_final_pct": _pct(clean_final),
         "details": details,
         "report_path": str(out_path) if out_path else None,
     }

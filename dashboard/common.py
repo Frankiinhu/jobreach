@@ -1,10 +1,11 @@
 """Utilidades compartilhadas pelas páginas do dashboard (incluindo acessibilidade)."""
 from __future__ import annotations
 
-import json
-from typing import Any
+from typing import Any, Optional, Sequence
 
 import streamlit as st
+
+from modules.utils import parse_json_field
 
 MODE_TEXT = {
     "simulation": ("info", "MODO SIMULAÇÃO: nada é criado no Gmail nem enviado. Ideal para testar."),
@@ -18,10 +19,28 @@ _STATUS_LABELS = {
     "error": "❌ [ERRO]",
 }
 
+jload = parse_json_field
+
 
 def status_text(level: str) -> str:
     """Retorna ícone + rótulo textual explícito (não depende apenas de cor)."""
     return _STATUS_LABELS.get(level, f"• [{level.upper()}]")
+
+
+def selected_row_index(event: Any, max_len: int) -> Optional[int]:
+    """Extrai defensivamente o 1º índice selecionado em st.dataframe(on_select='rerun')."""
+    rows = list(getattr(getattr(event, "selection", None), "rows", None) or [])
+    if rows and 0 <= rows[0] < max_len:
+        return int(rows[0])
+    return None
+
+
+def safe_index(options: Sequence[Any], value: Any) -> int:
+    """Retorna o índice de `value` em `options`, ou 0 se ausente."""
+    try:
+        return list(options).index(value)
+    except ValueError:
+        return 0
 
 
 def apply_accessibility(high_contrast: bool = False, large_text: bool = False) -> None:
@@ -48,13 +67,6 @@ def apply_accessibility(high_contrast: bool = False, large_text: bool = False) -
 def mode_banner(ctx: Any) -> None:
     kind, text = MODE_TEXT[ctx.settings.gmail_mode]
     getattr(st, kind)(text)
-
-
-def jload(value: Any, default: Any = None) -> Any:
-    try:
-        return json.loads(value) if value else (default if default is not None else [])
-    except (TypeError, ValueError):
-        return default if default is not None else []
 
 
 def include_demo() -> bool:

@@ -131,7 +131,7 @@ def parse_job_page(html: str, url: str) -> dict:
 def import_from_url(db: Database, profile: Profile, fetcher: PoliteFetcher, url: str) -> tuple[IngestReport, dict]:
     """Busca uma página respeitando robots.txt e ingere a vaga com source='url'."""
     try:
-        html = fetcher.get_optional(url) if hasattr(fetcher, "get_optional") else fetcher.get(url)
+        html = fetcher.get_optional(url)
     except RobotsDisallowed as exc:
         raise RobotsDisallowed(f"O robots.txt do site não permite leitura automática de {url}. Cole a descrição manualmente.") from exc
     if not html:

@@ -5,11 +5,11 @@ import copy
 import json
 import re
 
-from modules.profile import Profile
+from modules.profile import LEVEL_WEIGHT, Profile
 from modules.resume_analyzer import role_matrix
 from modules.skill_extractor import extract_skills, normalize
+from modules.utils import EMAIL_RE
 
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 _PHONE_RE = re.compile(r"(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-.\s]?\d{4}")
 _URL_RE = re.compile(r"https?://[^\s,;)>\]]+")
 _EDU_RE = re.compile(r"\b(bacharelado|graduacao|tecnologo|universidade|faculdade|instituto federal|licenciatura)\b")
@@ -27,18 +27,18 @@ _AI_SYSTEM = (
 )
 
 
-def _deterministic_draft(text: str) -> dict:
-    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
-    safe_lines = [ln for ln in lines if not _BIRTH_RE.search(ln)]
-    safe_text = "\n".join(safe_lines)
+def _strip_birth_lines(text: str) -> list[str]:
+    return [ln.strip() for ln in (text or "").splitlines() if ln.strip() and not _BIRTH_RE.search(ln)]
 
+
+def _deterministic_draft(safe_lines: list[str], safe_text: str, pdf_skills: set[str]) -> dict:
     full_name = ""
     for ln in safe_lines[:5]:
         if "@" not in ln and "http" not in ln.lower() and not re.search(r"\d{4}", ln) and len(ln) <= 80:
             full_name = ln
             break
 
-    emails = _EMAIL_RE.findall(safe_text)
+    emails = EMAIL_RE.findall(safe_text)
     phones = _PHONE_RE.findall(safe_text)
     urls = _URL_RE.findall(safe_text)
     linkedin = next((u for u in urls if "linkedin.com" in u.lower()), "")
@@ -65,7 +65,7 @@ def _deterministic_draft(text: str) -> dict:
 
     skills = [
         {"name": s, "level": "familiaridade", "source": "pdf", "confirmed": False, "evidence": "detectado no PDF — revise"}
-        for s in sorted(extract_skills(safe_text))
+        for s in sorted(pdf_skills)
     ]
 
     return {
@@ -125,16 +125,16 @@ def _sanitize_ai_draft(base: dict, ai_data: dict, pdf_skills: set[str]) -> dict:
             if isinstance(val, str) and val.strip():
                 out["education"][k] = val.strip()
     if isinstance(ai_data.get("languages"), list) and ai_data["languages"]:
-        cleaned_langs = []
-        for item in ai_data["languages"]:
-            if isinstance(item, dict) and item.get("name"):
-                cleaned_langs.append({"name": str(item["name"]), "level": str(item.get("level", ""))})
+        cleaned_langs = [
+            {"name": str(item["name"]), "level": str(item.get("level", ""))}
+            for item in ai_data["languages"]
+            if isinstance(item, dict) and item.get("name")
+        ]
         if cleaned_langs:
             out["languages"] = cleaned_langs
 
     # Nunca confia em skills fora do texto do PDF e sempre força confirmed: false
     if isinstance(ai_data.get("skills"), list):
-        valid_levels = {"pratica_profissional", "pratica_projeto", "familiaridade", "academico"}
         cleaned_skills = []
         seen = set()
         for item in ai_data["skills"]:
@@ -145,7 +145,7 @@ def _sanitize_ai_draft(base: dict, ai_data: dict, pdf_skills: set[str]) -> dict:
                 continue
             seen.add(name)
             lvl = str(item.get("level", "familiaridade"))
-            if lvl not in valid_levels:
+            if lvl not in LEVEL_WEIGHT:
                 lvl = "familiaridade"
             cleaned_skills.append({
                 "name": name,
@@ -161,11 +161,12 @@ def _sanitize_ai_draft(base: dict, ai_data: dict, pdf_skills: set[str]) -> dict:
 
 def draft_profile_from_text(text: str, ai=None) -> dict:
     """Gera rascunho de perfil a partir do texto do PDF. Nunca inclui data de nascimento."""
-    base = _deterministic_draft(text)
+    safe_lines = _strip_birth_lines(text)
+    safe_text = "\n".join(safe_lines)
+    pdf_skills = extract_skills(safe_text)
+    base = _deterministic_draft(safe_lines, safe_text, pdf_skills)
     if ai is None:
         return base
-    safe_text = "\n".join(ln for ln in (text or "").splitlines() if not _BIRTH_RE.search(ln))
-    pdf_skills = extract_skills(safe_text)
     try:
         user = f"CURRICULO:\n{json.dumps(safe_text[:12000], ensure_ascii=False)}"
         data = ai.complete_json(_AI_SYSTEM, user)
